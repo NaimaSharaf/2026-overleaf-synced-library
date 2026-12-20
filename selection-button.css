@@ -1,5 +1,8 @@
-.osl-find-btn{
+.osl-bubble{
  position:absolute;z-index:2147483647;
+ display:flex;gap:6px;align-items:flex-start;
+}
+.osl-find-btn{
  padding:6px 12px;
  font:600 12px/1 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;letter-spacing:.03em;
  color:#dfe6ff;background:linear-gradient(180deg,#1b2160 0%,#11143a 100%);
@@ -8,4 +11,5 @@
  cursor:pointer;
 }
 .osl-find-btn:hover{background:linear-gradient(180deg,#2b3170 0%,#1b2160 100%)}
+.osl-find-btn:disabled{opacity:.5;cursor:default}
 .osl-find-btn.osl-done{color:#07071a;background:#5ef2ff;border-color:#5ef2ff}

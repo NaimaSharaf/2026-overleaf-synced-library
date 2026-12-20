@@ -20,6 +20,7 @@ globalThis.Library=(()=>{
    for(const item of data.datapoints){
     if(!item||typeof item.id!=='string'||seen.has(item.id))throw Error('Invalid or duplicate data ID.');seen.add(item.id);
     if(typeof item.sentence!=='string')throw Error('Invalid data sentence.');
+    if(item.title!==undefined&&(typeof item.title!=='string'||item.title.length>200))throw Error('Invalid data title.');
     if(item.key!==undefined&&(typeof item.key!=='string'||item.key.length>150))throw Error('Invalid data key.');
     if(item.notes!==undefined&&typeof item.notes!=='string')throw Error('Invalid data notes.');
     if(item.screenshots!==undefined&&!Array.isArray(item.screenshots))throw Error('Invalid data screenshots.');

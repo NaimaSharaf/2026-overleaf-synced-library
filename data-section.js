@@ -6,28 +6,29 @@ globalThis.DataPoints=(()=>{
  const list=()=>Array.isArray(data?.datapoints)?data.datapoints:[];
  const shots=item=>[item?.screenshot,...(item?.screenshots||[])].filter(Boolean);
  const support=item=>(item?.screenshots||[]).filter(Boolean);
- const name=item=>(item?.key||'').trim()||(item?.sentence||'').trim().slice(0,40)||'Untitled data point';
+ const name=item=>(item?.title||'').trim()||(item?.key||'').trim()||(item?.sentence||'').trim().slice(0,40)||'Untitled data point';
  const cards=new Map();          // id → {node, signature, urls, parts}
  let currentData=null;
 
  function setSupport(item,paths){paths=[...new Set(paths.filter(Boolean))];if(paths.length)item.screenshots=paths;else delete item.screenshots;}
- const signature=item=>JSON.stringify([item.key||'',item.sentence||'',item.notes||'',shots(item),!!dir]);
+ const signature=item=>JSON.stringify([item.title||'',item.key||'',item.sentence||'',item.notes||'',shots(item),!!dir]);
 
- async function add(file,place,item){
+ async function add(file,place,get){
+  const row=get();if(!row)return;
   const image=await Library.picture(file),path='images/'+Library.uuid()+'.png';
   pending.set(path,image);
-  if(place==='main')item.screenshot=path;else setSupport(item,[...support(item),path]);
+  if(place==='main')row.screenshot=path;else setSupport(row,[...support(row),path]);
   setDirty();draw();
  }
 
  // Two ways to paste, as in the entry editor: click the button (asks for clipboard access) or focus it and press ⌘V / Ctrl+V.
- function paster(button,place,item){
+ function paster(button,place,get){
   button.onclick=async()=>{
    try{
     if(!await chrome.permissions.request({permissions:['clipboardRead']}))throw Error('Use ⌘V / Ctrl+V on this button instead.');
     for(const entry of await navigator.clipboard.read()){
      const type=entry.types.find(t=>['image/png','image/jpeg','image/webp'].includes(t));
-     if(type)return void await add(await entry.getType(type),place,item);
+     if(type)return void await add(await entry.getType(type),place,get);
     }
     throw Error('No screenshot found in the clipboard.');
    }catch(error){tell(error.message);}
@@ -36,7 +37,7 @@ globalThis.DataPoints=(()=>{
    event.preventDefault();
    const files=Array.from(event.clipboardData.items).filter(i=>i.kind==='file'&&i.type.startsWith('image/')).map(i=>i.getAsFile()).filter(Boolean);
    if(!files.length)return tell('No image in clipboard.');
-   (async()=>{try{for(const file of files)await add(file,place,item);}catch(error){tell(error.message);}})();
+   (async()=>{try{for(const file of files)await add(file,place,get);}catch(error){tell(error.message);}})();
   });
  }
 
@@ -56,26 +57,39 @@ globalThis.DataPoints=(()=>{
    const tag=document.createElement('span');tag.textContent=kind==='main'?'main':'support '+i;bar.append(tag);
    const drop=document.createElement('button');drop.type='button';drop.className='shot-btn';drop.textContent='✕';
    drop.title=kind==='main'?'Remove this point’s screenshot':'Remove this supporting screenshot';
-   drop.onclick=()=>{if(kind==='main')item.screenshot='';else setSupport(item,support(item).filter(p=>p!==path));setDirty();draw();};
+   drop.onclick=()=>{const row=list().find(i=>i.id===item.id)||item;if(kind==='main')row.screenshot='';else setSupport(row,support(row).filter(p=>p!==path));setDirty();draw();};
    bar.append(drop);figure.append(bar);parts.push(figure);
   }
   shelf.replaceChildren(...parts);
  }
 
- function build(item){
+ const live=id=>list().find(i=>i.id===id);
+
+ function build(first){
+  const id=first.id,item=()=>live(id)||first;
   const store={node:null,signature:'',shotSig:'',urls:[]};
-  const box=document.createElement('section');box.className='datapoint';box.dataset.id=item.id;
+  const box=document.createElement('section');box.className='datapoint';box.dataset.id=id;
+  box.addEventListener('focusin',()=>{if(currentData!==id)select(id,{scroll:false});});
+
+  const titleRow=document.createElement('div');titleRow.className='weblink-row';
+  const title=document.createElement('input');title.placeholder='Title for this data point';title.maxLength=200;title.autocomplete='off';
+  const titleApply=document.createElement('button');titleApply.type='button';titleApply.className='primary';titleApply.textContent='Update title';
+  titleApply.title='Apply this title: it names the point in the Current data point list';
+  const applyTitle=()=>{const row=item();const value=title.value.trim();if(value===(row.title||'').trim())return tell('Title unchanged.');row.title=value;setDirty();draw();select(id,{scroll:false});tell(value?'Title updated to “'+value+'”.':'Title cleared.');};
+  titleApply.onclick=applyTitle;
+  title.onkeydown=event=>{if(event.key==='Enter'){event.preventDefault();applyTitle();}};
+  titleRow.append(title,titleApply);box.append(titleRow);
 
   const head=document.createElement('div');head.className='weblink-row';
   const key=document.createElement('input');key.placeholder='Key for this data point, e.g. fig3-binding';key.maxLength=150;key.autocomplete='off';
-  key.oninput=()=>{item.key=key.value;setDirty();refreshPicker();};
+  key.oninput=()=>{item().key=key.value;setDirty();refreshPicker();};
   const remove=document.createElement('button');remove.type='button';remove.className='danger';remove.textContent='Remove';remove.title='Remove this data point';
-  remove.onclick=()=>{data.datapoints=list().filter(d=>d.id!==item.id);if(currentData===item.id)currentData=null;setDirty();draw();};
+  remove.onclick=()=>{data.datapoints=list().filter(d=>d.id!==id);if(currentData===id)currentData=null;setDirty();draw();};
   head.append(key,remove);box.append(head);
 
   const sentenceLabel=document.createElement('label');sentenceLabel.textContent='Sentence';box.append(sentenceLabel);
   const sentence=document.createElement('textarea');sentence.placeholder='What this data shows…';
-  sentence.oninput=()=>{item.sentence=sentence.value;setDirty();refreshPicker();};
+  sentence.oninput=()=>{item().sentence=sentence.value;setDirty();refreshPicker();};
   box.append(sentence);
 
   const row=document.createElement('div');row.className='row';
@@ -83,26 +97,27 @@ globalThis.DataPoints=(()=>{
   mainBtn.title='The screenshot for this data point (focus this button and press ⌘V / Ctrl+V)';
   const supportBtn=document.createElement('button');supportBtn.type='button';supportBtn.textContent='Paste supporting screenshot';
   supportBtn.title='Add another screenshot that supports this point';
-  paster(mainBtn,'main',item);paster(supportBtn,'support',item);
+  paster(mainBtn,'main',item);paster(supportBtn,'support',item);   // item() is resolved at paste time
   row.append(mainBtn,supportBtn);box.append(row);
 
   const shelf=document.createElement('div');shelf.className='datashots';box.append(shelf);
 
   const notesLabel=document.createElement('label');notesLabel.textContent='Notes';box.append(notesLabel);
   const notes=document.createElement('textarea');notes.placeholder='Notes for this data point…';
-  notes.oninput=()=>{item.notes=notes.value;setDirty();};
+  notes.oninput=()=>{item().notes=notes.value;setDirty();};
   box.append(notes);
 
-  store.node=box;store.parts={key,sentence,notes,mainBtn,supportBtn,remove,shelf};
+  store.node=box;store.parts={title,titleApply,key,sentence,notes,mainBtn,supportBtn,remove,shelf};
   return store;
  }
 
  function fill(store,item){
   const p=store.parts;
+  if(document.activeElement!==p.title&&p.title.value!==(item.title||''))p.title.value=item.title||'';
   if(document.activeElement!==p.key&&p.key.value!==(item.key||''))p.key.value=item.key||'';
   if(document.activeElement!==p.sentence&&p.sentence.value!==(item.sentence||''))p.sentence.value=item.sentence||'';
   if(document.activeElement!==p.notes&&p.notes.value!==(item.notes||''))p.notes.value=item.notes||'';
-  p.key.disabled=p.sentence.disabled=p.notes.disabled=p.mainBtn.disabled=p.supportBtn.disabled=p.remove.disabled=!dir;
+  p.title.disabled=p.titleApply.disabled=p.key.disabled=p.sentence.disabled=p.notes.disabled=p.mainBtn.disabled=p.supportBtn.disabled=p.remove.disabled=!dir;
   p.mainBtn.textContent=item.screenshot?'Replace screenshot':'Paste screenshot';
   // Thumbnails are rebuilt only when the screenshots themselves change, never while typing.
   const shotSig=JSON.stringify([shots(item),!!dir]);
@@ -157,9 +172,9 @@ globalThis.DataPoints=(()=>{
  function create(){
   if(!dir)return tell('Choose a library folder first.');
   if(!Array.isArray(data.datapoints))data.datapoints=[];
-  const item={id:Library.uuid(),key:'',sentence:'',notes:'',screenshot:'',added:Date.now()};
+  const item={id:Library.uuid(),title:'',key:'',sentence:'',notes:'',screenshot:'',added:Date.now()};
   data.datapoints.push(item);currentData=item.id;setDirty();draw();
-  cards.get(item.id)?.parts.key.focus();
+  cards.get(item.id)?.parts.title.focus();
  }
 
  function start(){

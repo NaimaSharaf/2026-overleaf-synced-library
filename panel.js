@@ -94,7 +94,8 @@ $('reconnect').onclick=run(async()=>{if(!discard())return;if(await remembered.re
 $('reload').onclick=run(async()=>{if(!dir)throw Error('Choose a folder first.');if(!discard())return;await connect(dir);});
 $('entry').onchange=()=>{commit();current=$('entry').value;draw();};
 $('sentence').oninput=$('link').oninput=$('notes').oninput=()=>{commit();sentenceNote(currentRow());setDirty();};
-$('capture').onclick=run(async()=>{if(!dir)throw Error('Choose a library folder first.');commit();const found=await editor('captureSelection');let row=data.rows.find(r=>r.kind!=='section'&&r.keyword.toLowerCase()===found.keyword.toLowerCase());if(!row){row={id:Library.uuid(),keyword:found.keyword,sentence:found.sentence||'',link:'',screenshot:'',incomplete:!!found.incomplete,added:Date.now()};data.rows.push(row);dirty=true;}current=row.id;draw();tell(found.incomplete?'Captured keyword. Paste its sentence; source context was unavailable.':dirty?'Entry ready. Save to folder to write it.':'Existing entry selected.');},true);
+const captureSelection=run(async()=>{if(!dir)throw Error('Choose a library folder first.');commit();const found=await editor('captureSelection');let row=data.rows.find(r=>r.kind!=='section'&&r.keyword.toLowerCase()===found.keyword.toLowerCase());if(!row){row={id:Library.uuid(),keyword:found.keyword,sentence:found.sentence||'',link:'',screenshot:'',incomplete:!!found.incomplete,added:Date.now()};data.rows.push(row);dirty=true;}current=row.id;draw();tell(found.incomplete?'Captured keyword. Paste its sentence; source context was unavailable.':dirty?'Entry ready. Save to folder to write it.':'Existing entry selected.');},true);
+$('capture').onclick=captureSelection;
 $('refresh').onclick=run(async()=>{commit();const row=currentRow();if(!row)return;needKey(row);const result=await editor('findInstances',[row.keyword]),match=result.matches[0];if(!match?.count)throw Error('Keyword not found; sentence kept.');row.sentence=match.sentence;row.incomplete=false;draw();setDirty();});
 const findCurrentInstances=run(async()=>{const row=currentRow();if(!row)return;needKey(row);tell('Finding instances of '+row.keyword+'…');const result=await editor('findInstances',row.keyword);$('results').replaceChildren();for(const match of result.matches){const section=document.createElement('section'),title=document.createElement('strong'),text=document.createElement('p');title.textContent='Line '+match.line;text.textContent=match.sentence+'\n'+match.before+match.match+match.after;section.append(title,text);$('results').append(section);}tell(result.matches.length+' matches in the open source file.');},true);
 $('find').onclick=findCurrentInstances;
@@ -127,9 +128,18 @@ const findSelectionInSession=run(async()=>{
 $('keyword-find').onclick=findSelectionInSession;
 
 // The floating "Find in session" bubble on the Overleaf page runs the same search here.
-chrome.runtime.onMessage.addListener(message=>{if(message?.type==='RUN_FIND_SELECTION'){chrome.storage.local.remove('pendingFindSelection');findSelectionInSession();}});
+chrome.runtime.onMessage.addListener(message=>{
+ if(message?.type==='RUN_FIND_SELECTION'){chrome.storage.local.remove('pendingFindSelection');findSelectionInSession();}
+ if(message?.type==='RUN_CAPTURE_SELECTION'){chrome.storage.local.remove('pendingCaptureSelection');captureSelection();}
+});
 // If the panel was closed when the bubble was clicked, it opens and picks the request up here (30s window).
-chrome.storage.local.get('pendingFindSelection',got=>{if(got.pendingFindSelection&&Date.now()-got.pendingFindSelection<30000){chrome.storage.local.remove('pendingFindSelection');setTimeout(findSelectionInSession,400);}else if(got.pendingFindSelection)chrome.storage.local.remove('pendingFindSelection');});
+chrome.storage.local.get(['pendingFindSelection','pendingCaptureSelection'],got=>{
+ for(const [key,action] of [['pendingFindSelection',findSelectionInSession],['pendingCaptureSelection',captureSelection]]){
+  if(!got[key])continue;
+  chrome.storage.local.remove(key);
+  if(Date.now()-got[key]<30000)setTimeout(action,400);
+ }
+});
 
 // Each new screenshot is added to the entry; earlier ones are kept.
 async function attach(blob){const row=currentRow();if(!row)throw Error('Capture or select an entry first.');const image=await Library.picture(blob),path='images/'+Library.uuid()+'.png';pending.set(path,image);Library.setShots(row,[...Library.shots(row),path]);draw();setDirty();tell('Screenshot added ('+Library.shots(row).length+' for this entry).');}
@@ -225,16 +235,6 @@ async function handleViewerRequest(){
 setInterval(tick,2500);
 
 // Each viewer launch keeps its own folder handle, even if the panel changes libraries.
-$('open-city').onclick=async()=>{ // Paper City ships inside this extension (paper-city/), connected to the same folder
- try{
-  if(!dir)throw Error('Choose a library folder first.');
-  const folder=dir;await ready;if(!db)throw Error('Folder connection could not be stored. Please reopen the extension.');
-  const token=Library.uuid();
-  await new Promise((resolve,reject)=>{const tx=db.transaction('settings','readwrite');tx.objectStore('settings').put(folder,'viewer:'+token);tx.oncomplete=resolve;tx.onerror=tx.onabort=()=>reject(tx.error||Error('Could not connect Paper City.'));});
-  await chrome.tabs.create({url:chrome.runtime.getURL('paper-city/city.html')+'?folder='+encodeURIComponent(token)});
-  tell('Paper City opened for '+folder.name+'. Changes sync automatically.');
- }catch(error){tell(error.message);}
-};
 $('open-viewer').onclick=async()=>{
  try{
   if(!dir)throw Error('Choose a library folder first.');
@@ -342,6 +342,6 @@ $('key-form').onsubmit=e=>{
 };
 
 // On/off switch for the floating "Find in session" bubble on the Overleaf page.
-function drawFindBubbleToggle(on){const button=$('find-bubble-toggle');button.textContent='Find bubble: '+(on?'on':'off');button.classList.toggle('off',!on);button.setAttribute('aria-pressed',String(on));}
+function drawFindBubbleToggle(on){const button=$('find-bubble-toggle');button.textContent='Selection buttons: '+(on?'on':'off');button.classList.toggle('off',!on);button.setAttribute('aria-pressed',String(on));}
 chrome.storage.local.get({findBubbleEnabled:true},got=>drawFindBubbleToggle(got.findBubbleEnabled!==false));
 $('find-bubble-toggle').onclick=()=>chrome.storage.local.get({findBubbleEnabled:true},got=>{const next=got.findBubbleEnabled===false;chrome.storage.local.set({findBubbleEnabled:next},()=>drawFindBubbleToggle(next));});

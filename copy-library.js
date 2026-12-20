@@ -78,6 +78,18 @@
  $('copy-folder').onclick=()=>startCopy(clean(dir?.name||'library')+'-'+stamp())
   .catch(e=>tell(e.name==='AbortError'?'Cancelled.':'Copy failed: '+e.message));
 
+ // Save to a new folder: same copy, but the panel stays connected to the library you are in.
+ $('backup-folder').onclick=()=>(async()=>{
+  if(!dir){tell('Choose a library folder first.');return;}
+  const target=await pickTarget();if(!target)return;
+  const wanted=clean(prompt('Name for the new folder in \u201c'+target.name+'\u201d:',clean(dir.name||'library')+'-'+stamp())||'');
+  if(!wanted){tell('Cancelled. Nothing was copied.');return;}
+  const r=await copyInto(target,wanted);
+  tell(`Saved a copy as \u201c${r.name}\u201d in \u201c${target.name}\u201d (${r.files} file${r.files===1?'':'s'})`
+   +(r.name===wanted?'':` \u2014 \u201c${wanted}\u201d already existed there`)
+   +`. Still working in \u201c${dir.name}\u201d.`);
+ })().catch(e=>tell(e.name==='AbortError'?'Cancelled.':'Copy failed: '+e.message));
+
  $('rename-folder').onclick=()=>{
   if(!dir){tell('Choose a library folder first.');return;}
   const oldName=dir.name;
