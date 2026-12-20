@@ -49,8 +49,8 @@ function draw(){
  $('paste').textContent=Library.shots(row).length?'Paste another screenshot':'Paste screenshot';
  if(Library.shots(row).length)void openImage();
  drawHeading();
- drawBib(row);
  $('location').textContent=dir?dir.name+' · '+(data?.name||'New library')+' · '+(data?.rows.length||0)+' rows':'Choose a library folder.';
+ globalThis.DataPoints?.draw();
 }
 async function active(ignoreLibrary=false){
  const [activeTab]=await chrome.tabs.query({active:true,currentWindow:true});
@@ -120,7 +120,9 @@ const findSelectionInSession=run(async()=>{
    button.onclick=()=>{commit();current=match.id;draw();};$('results').append(button);
   }
  }
- tell((copied?'Copied “'+found.keyword+'”. ':'Could not copy to clipboard. ')+(matches.length?matches.length+' matching '+(matches.length===1?'entry':'entries')+' found in this session.':'No matching entry in this session.'));
+ const points=globalThis.DataPoints?.match(found.keyword)||[];
+ if(points.length)DataPoints.select(points[0].id);
+ tell((copied?'Copied “'+found.keyword+'”. ':'Could not copy to clipboard. ')+(matches.length?matches.length+' matching '+(matches.length===1?'entry':'entries')+' found in this session.':'No matching entry in this session.')+(points.length?' · '+points.length+' matching data point'+(points.length===1?'':'s')+' below.':''));
 },true);
 $('keyword-find').onclick=findSelectionInSession;
 
@@ -164,7 +166,7 @@ function applyResult(result){
  const before=new Set((data?.rows||[]).map(r=>r.id)),fresh=result.data.rows.filter(r=>r.kind!=='section'&&!before.has(r.id));
  if(data&&fresh.length&&!$('editor').contains(document.activeElement)){const newest=fresh.reduce((a,b)=>(b.added||0)>=(a.added||0)?b:a);current=newest.id;}
  const changed=JSON.stringify(data?.rows)!==JSON.stringify(result.data.rows);data=result.data;dirty=false;
- if(changed)draw();showConflicts(result);
+ if(changed)draw();else globalThis.DataPoints?.draw();showConflicts(result);
  if(result.conflicts.length)tell('Conflicting edits found. Choose the version to keep below.');
  else if(result.snapshotError)tell(result.snapshotError);
 }
@@ -174,7 +176,7 @@ async function flush(){
  commit();Library.validate(data);
  const generation=editGeneration,sent=structuredClone(data),images=new Map(pending);
  const result=await sync.save(sent,images);
- for(const [path,blob] of pending)if(sent.rows.some(r=>Library.shots(r).includes(path)))pending.delete(path);
+ for(const [path,blob] of pending)if(sent.rows.some(r=>Library.shots(r).includes(path))||(sent.datapoints||[]).some(d=>DataPoints.shots(d).includes(path)))pending.delete(path);
  if(generation!==editGeneration){Object.assign(sync,result.localContext);dirty=true;return;}
  applyResult(result);
  if(!result.conflicts.length&&!result.snapshotError)tell('Synchronized with the local folder.');
@@ -258,78 +260,6 @@ $('capture-link').onclick=run(async()=>{
  $('link').value=tab.url;commit();setDirty();draw();
  tell('Weblink captured: '+(tab.title||tab.url).slice(0,80));
 });
-// Capture BibTeX: find the DOI of the paper open in a tab, get its BibTeX from doi.org, add the PMID from PubMed,
-// and autofill the keyword (an empty keyword gets the BibTeX key; an existing keyword becomes the BibTeX key so \cite{} matches).
-const DOI_RE=/10\.\d{4,9}\/[^\s"'<>()\[\]{}]+/i;
-const cleanDoi=d=>(d||'').replace(/^.*?(10\.\d{4,9}\/)/i,'$1').replace(/[.,;)\]]+$/,'').replace(/\.pdf$/i,'').replace(/\/(full|abstract|pdf|epdf)$/i,'');
-async function doiFromTitle(title){        // Crossref title search; accepted only when the title words match
- try{const r=await (await fetch('https://api.crossref.org/works?rows=1&select=DOI,title&query.bibliographic='+encodeURIComponent(title))).json(),it=r.message.items[0];
-  const w=s=>new Set(String(s).toLowerCase().split(/\W+/).filter(x=>x.length>3)),a=w(title),b=w((it?.title||[''])[0]);
-  if(it&&[...a].filter(x=>b.has(x)).length>=Math.max(3,a.size*0.8))return it.DOI;}catch{}
- return '';
-}
-async function findPaper(tab){
- let meta={};
- try{[{result:meta}]=await chrome.scripting.executeScript({target:{tabId:tab.id},func:()=>{
-  const one=(...ns)=>{for(const n of ns){const m=document.querySelector(`meta[name="${n}" i], meta[property="${n}" i]`);if(m?.content?.trim())return m.content.trim();}return '';};
-  const body=(document.body?.innerText||'').slice(0,200000),m=body.match(/(?:doi[:\s]*|doi\.org\/)(10\.\d{4,9}\/[^\s"'<>()\[\]{}]+)/i);
-  const bib=/^\s*@\s*[A-Za-z]+\s*[{(]/.test(body)?body.trim():'';
-  return {bib,doi:one('citation_doi','dc.identifier','prism.doi','bepress_citation_doi'),pmid:one('citation_pmid'),title:one('citation_title','dc.title','og:title')||document.title,textDoi:m?m[1]:'',pdf:document.contentType==='application/pdf'};
- }})||[{result:{}}];}catch{meta={pdf:true};}
- if(meta?.bib){const p=Bib.parse(meta.bib);if(p)return {bib:meta.bib,doi:cleanDoi(p.fields.doi||''),pmid:(p.fields.pmid||'').replace(/\D/g,''),title:Bib.clean(p.fields.title||'')};}
- let doi=cleanDoi(meta?.doi)||cleanDoi((decodeURIComponent(tab.url).match(DOI_RE)||[''])[0]);
- const ax=tab.url.match(/arxiv\.org\/(?:abs|pdf)\/(\d{4}\.\d{4,5})/i);if(!doi&&ax)doi='10.48550/arXiv.'+ax[1];
- if(!doi&&(meta?.pdf||/\.pdf($|[?#])/i.test(tab.url))){try{const b=await (await fetch(tab.url,{credentials:'include'})).blob(),t=new TextDecoder('latin1').decode(await b.slice(0,600000).arrayBuffer()),m=t.match(/(?:doi[:\s=>"]*|doi\.org\/)(10\.\d{4,9}\/[^\s"'<>()\[\]{}]+)/i);if(m)doi=cleanDoi(m[1]);}catch{}}
- if(!doi&&meta?.textDoi)doi=cleanDoi(meta.textDoi);
- const title=(meta?.title||tab.title||'').replace(/\s*[|–—-]\s*[^|–—-]{0,40}$/,'').trim();
- if(!doi&&title.split(/\s+/).length>3){       // no DOI on the page: look the title up on Crossref
-  doi=await doiFromTitle(title);
- }
- return {doi,pmid:(meta?.pmid||'').replace(/\D/g,''),title};
-}
-function tidyBib(text,key,extra){            // one field per line, chosen key, extra fields (pmid)
- const p=Bib.parse(text);if(!p)return text.trim();
- const f={...p.fields,...extra};delete f.abstract;
- return '@'+p.type+'{'+key+',\n'+Object.entries(f).filter(([,v])=>String(v).trim()).map(([k,v])=>'  '+k+' = {'+String(v).trim()+'}').join(',\n')+'\n}';
-}
-function makeKey(p){                          // smith2020structure
- const a=Bib.firstAuthor(p.fields.author||p.fields.editor||''),y=(p.fields.year||'').replace(/\D/g,'');
- const stop=/^(a|an|the|of|on|in|for|and|to|with|by|from|at|via|is|are)$/i,w=(Bib.clean(p.fields.title||'').split(/[^A-Za-z0-9]+/).find(x=>x.length>2&&!stop.test(x))||'');
- return ((a?.last||'ref').normalize('NFKD').replace(/[^A-Za-z]/g,'')+y+w).toLowerCase()||p.key;
-}
-$('capture-bib').onclick=run(async()=>{
- const row=currentRow();if(!row)throw Error('Capture or select an entry first.');
- const tab=await paperTab();
- const origins=[new URL(tab.url).origin+'/*','https://doi.org/*','https://*.crossref.org/*','https://*.datacite.org/*','https://eutils.ncbi.nlm.nih.gov/*'];
- if(!await chrome.permissions.request({origins}))throw Error('Allow access to the paper’s site and doi.org to capture its BibTeX.');
- tell('Looking up the BibTeX for '+(tab.title||tab.url).slice(0,70)+'…');
- const found=await findPaper(tab);
- let raw;
- if(found.bib){                            // the page shows BibTeX itself (Google Scholar, a .bib file, …)
-  raw=found.bib;
-  if(!found.doi&&found.title)found.doi=await doiFromTitle(found.title);
- }else{
-  if(!found.doi)throw Error('No DOI found on this page. Open the journal page, or Google Scholar’s BibTeX page for the paper.');
-  const r=await fetch('https://doi.org/'+encodeURI(found.doi),{headers:{Accept:'application/x-bibtex; charset=utf-8'}});
-  if(!r.ok)throw Error('doi.org could not give BibTeX for '+found.doi+' ('+r.status+').');
-  raw=await r.text();
- }
- const p=Bib.parse(raw);if(!p)throw Error('Could not read a BibTeX entry'+(found.doi?' for '+found.doi:'')+'.');
- let pmid=found.pmid||(Bib.parse(raw).fields.pmid||'').replace(/\D/g,'');
- const pubmed=async term=>{try{const j=await (await fetch('https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi?db=pubmed&retmode=json&term='+encodeURIComponent(term))).json();return j.esearchresult?.idlist?.length===1?j.esearchresult.idlist[0]:'';}catch{return '';}};
- if(!pmid&&found.doi)pmid=await pubmed(found.doi+'[doi]');
- if(!pmid&&p.fields.title)pmid=await pubmed('"'+Bib.clean(p.fields.title).replace(/"/g,'')+'"[Title]');
- commit();
- const kw=(row.keyword||'').trim(),hasKw=kw&&kw!=='Untitled entry';
- let key=p.key,filled='';
- if(hasKw)key=kw;                     // keep \cite{keyword} working
- else{key=makeKey(p);row.keyword=key;filled='keyword';}
- const extra={};if(found.doi&&!p.fields.doi)extra.doi=found.doi;if(pmid)extra.pmid=pmid;
- row.bibtex=tidyBib(raw,key,extra);
- if(!row.link&&found.doi)row.link='https://doi.org/'+found.doi;
- setDirty();draw();
- tell('BibTeX captured for '+key+(pmid?' (PMID '+pmid+')':' (no PMID found)')+(filled==='keyword'?' · keyword set to '+key:filled==='title'?' · title filled in':''));
-},true);
 $('open-link').onclick=async()=>{
  try{
   const value=$('link').value.trim();
@@ -340,16 +270,6 @@ $('open-link').onclick=async()=>{
  }catch(error){tell(error.message);}
 };
 
-// BibTeX box for the current entry (synced with the viewer and Paper City)
-var bibBox=null;
-function drawBib(row){
- const host=$('bib-box'),bar=document.querySelector('.bib-capture');
- if(!row){host.replaceChildren();bar?.querySelectorAll('.bib-copy').forEach(b=>b.remove());bibBox=null;return;}
- if(bibBox&&bibBox.dataset.id===row.id&&host.contains(document.activeElement)){bibBox.refresh(row.bibtex);return;}
- bibBox=Bib.field(row,{disabled:!dir,onEdit:()=>setDirty(),tell});bibBox.dataset.id=row.id;host.replaceChildren(bibBox);
- // Copy citation + Copy BibTeX sit next to Capture BibTeX (they keep working from the box below)
- if(bar){bar.querySelectorAll('.bib-copy').forEach(b=>b.remove());bibBox.querySelectorAll('.bib-copy').forEach(b=>bar.append(b));}
-}
 
 // Heading for this entry only: changing it moves just this entry under a heading with that name
 // (an existing one, matched ignoring capitals and spaces, or a new heading at the end). Other entries stay put.

@@ -20,7 +20,7 @@ globalThis.SyncLibrary=class SyncLibrary {
   return out;
  }
  static rows(data){return new Map(data.rows.map(row=>['row:'+row.id,row]));}
- static values(data){const values=this.rows(data);values.set('order',data.rows.map(row=>row.id));values.set('name',data.name||'Evidence library');return values;}
+ static values(data){const values=this.rows(data);values.set('order',data.rows.map(row=>row.id));values.set('name',data.name||'Evidence library');values.set('datapoints',data.datapoints||[]);return values;}
  async initialize(data){
   Library.validate(data);
   try{await this.dir.getFileHandle('sync-base.json');}
@@ -75,7 +75,8 @@ globalThis.SyncLibrary=class SyncLibrary {
   const ids=[...this.events.keys()].sort().join('|');
   const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(ids));
   const revision=Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('');
-  const data=Library.validate({version:2,project:this.base.project,name:values.get('name')||this.base.name,revision,rows:ordered});
+  const datapoints=Array.isArray(values.get('datapoints'))?values.get('datapoints'):[];
+  const data=Library.validate({version:2,project:this.base.project,name:values.get('name')||this.base.name,revision,rows:ordered,datapoints});
   this.heads=heads;this.conflicts=conflicts;this.loaded=structuredClone(data);
   this.materialized={data:structuredClone(data),conflicts:structuredClone(conflicts)};this.cachedHeads=new Map(heads);
   return {data:structuredClone(data),conflicts,waiting};
@@ -123,11 +124,11 @@ globalThis.renderSyncConflicts=function(container,conflicts,data,onChoose,dir){
  for(const conflict of conflicts){
   const section=document.createElement('section'),label=document.createElement('strong');
   const example=conflict.versions.find(v=>v.value&&typeof v.value==='object'&&!Array.isArray(v.value))?.value;
-  label.textContent=conflict.key==='order'?'Row order':example?.keyword||example?.title||'Entry changed';section.append(label);
+  label.textContent=conflict.key==='order'?'Row order':conflict.key==='datapoints'?'Data section':example?.keyword||example?.title||'Entry changed';section.append(label);
   for(const version of conflict.versions){
    const box=document.createElement('div');box.className='conflict-option';const text=document.createElement('p');
    const v=version.value;
-   text.textContent=v===null?'Entry removed':Array.isArray(v)?'Order: '+v.map(id=>data.rows.find(r=>r.id===id)?.keyword||data.rows.find(r=>r.id===id)?.title||id).join(' → '):typeof v==='object'?[v.keyword||v.title,v.year?'Year: '+v.year:'',v.sentence,v.notes?'Notes: '+v.notes:'',v.link,(c=>c?c+(c>1?' screenshots':' screenshot'):'No screenshot')(Library.shots(v).length)].filter(Boolean).join('\n'):String(v);
+   text.textContent=v===null?'Entry removed':conflict.key==='datapoints'?(v.length||0)+' data point'+((v.length||0)===1?'':'s')+(v[0]?.sentence?': '+v[0].sentence.slice(0,60):''):Array.isArray(v)?'Order: '+v.map(id=>data.rows.find(r=>r.id===id)?.keyword||data.rows.find(r=>r.id===id)?.title||id).join(' → '):typeof v==='object'?[v.keyword||v.title,v.year?'Year: '+v.year:'',v.sentence,v.notes?'Notes: '+v.notes:'',v.link,(c=>c?c+(c>1?' screenshots':' screenshot'):'No screenshot')(Library.shots(v).length)].filter(Boolean).join('\n'):String(v);
    const button=document.createElement('button');button.textContent='Keep '+version.actor+' version';button.onclick=()=>onChoose(conflict.key,version.value);
    box.append(text,button);
    if(v?.screenshot&&dir){const show=document.createElement('button');show.textContent=Library.shots(v).length>1?'Compare screenshots':'Compare screenshot';show.onclick=async()=>{show.disabled=true;try{for(const path of Library.shots(v)){const blob=await Library.image(dir,path);if(!box.isConnected)return;const url=URL.createObjectURL(blob);container._imageURLs.push(url);const image=document.createElement('img');image.src=url;image.alt='Screenshot from '+version.actor;image.style.maxWidth='100%';image.style.maxHeight='60vh';image.style.display='block';image.style.cursor='zoom-in';image.title='Click to enlarge';image.onclick=()=>Library.enlarge([image.src],0,image.alt);box.append(image);}}catch(error){text.textContent+='\n'+error.message;show.disabled=false;}};box.append(show);}

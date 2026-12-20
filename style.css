@@ -16,3 +16,12 @@
 .entry-row{margin:0}.entry-row select{flex:1;min-width:0}
 
 #find-bubble-toggle.off{opacity:.55;border-style:dashed}
+
+/* Data section: library-wide points, each a sentence with its screenshots */
+#data-section .datapoint{background:#0d1030;margin:12px 0;padding:12px;border:1px solid #2b3170}
+#data-section .datapoint.chosen{border-color:#5ef2ff;box-shadow:0 0 0 1px #5ef2ff55}
+#data-section .datapoint label{margin:10px 0 4px}
+#data-section .datapoint textarea{min-height:70px}
+#data-section .datashots{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+#data-section .datashots .shot{margin:0;flex:0 0 160px}
+#data-section .datashots img{width:100%;max-height:140px;object-fit:contain;object-position:top left;cursor:zoom-in}
