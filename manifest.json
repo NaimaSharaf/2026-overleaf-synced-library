@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Overleaf Synced Library",
-  "version": "2.6.4",
+  "version": "2.7.0",
   "minimum_chrome_version": "114",
   "description": "Save Overleaf evidence, links and screenshots to a shared local library.",
   "icons": {
@@ -59,6 +59,20 @@
         "content.js"
       ],
       "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://www.overleaf.com/*",
+        "https://overleaf.com/*"
+      ],
+      "js": [
+        "selection-button.js"
+      ],
+      "css": [
+        "selection-button.css"
+      ],
+      "run_at": "document_idle",
+      "all_frames": true
     }
   ],
   "optional_permissions": [

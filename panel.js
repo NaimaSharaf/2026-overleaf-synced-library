@@ -105,7 +105,7 @@ function keywordInstances(){
  return findCurrentInstances();
 }
 $('keyword').onclick=keywordInstances;
-$('keyword-find').onclick=run(async()=>{
+const findSelectionInSession=run(async()=>{
  if(!sync)throw Error('Choose a library folder first.');
  const found=await editor('captureSelection');
  let copied=true;try{await navigator.clipboard.writeText(found.keyword);}catch{copied=false;}
@@ -122,6 +122,12 @@ $('keyword-find').onclick=run(async()=>{
  }
  tell((copied?'Copied “'+found.keyword+'”. ':'Could not copy to clipboard. ')+(matches.length?matches.length+' matching '+(matches.length===1?'entry':'entries')+' found in this session.':'No matching entry in this session.'));
 },true);
+$('keyword-find').onclick=findSelectionInSession;
+
+// The floating "Find in session" bubble on the Overleaf page runs the same search here.
+chrome.runtime.onMessage.addListener(message=>{if(message?.type==='RUN_FIND_SELECTION'){chrome.storage.local.remove('pendingFindSelection');findSelectionInSession();}});
+// If the panel was closed when the bubble was clicked, it opens and picks the request up here (30s window).
+chrome.storage.local.get('pendingFindSelection',got=>{if(got.pendingFindSelection&&Date.now()-got.pendingFindSelection<30000){chrome.storage.local.remove('pendingFindSelection');setTimeout(findSelectionInSession,400);}else if(got.pendingFindSelection)chrome.storage.local.remove('pendingFindSelection');});
 
 // Each new screenshot is added to the entry; earlier ones are kept.
 async function attach(blob){const row=currentRow();if(!row)throw Error('Capture or select an entry first.');const image=await Library.picture(blob),path='images/'+Library.uuid()+'.png';pending.set(path,image);Library.setShots(row,[...Library.shots(row),path]);draw();setDirty();tell('Screenshot added ('+Library.shots(row).length+' for this entry).');}
@@ -414,3 +420,8 @@ $('key-form').onsubmit=e=>{
  commit();row.keyword=key;$('key-input').value='';$('key-input').blur();draw();setDirty();
  tell('Citation key set to “'+key+'”. Click Refresh this sentence once it’s in your Overleaf file.');
 };
+
+// On/off switch for the floating "Find in session" bubble on the Overleaf page.
+function drawFindBubbleToggle(on){const button=$('find-bubble-toggle');button.textContent='Find bubble: '+(on?'on':'off');button.classList.toggle('off',!on);button.setAttribute('aria-pressed',String(on));}
+chrome.storage.local.get({findBubbleEnabled:true},got=>drawFindBubbleToggle(got.findBubbleEnabled!==false));
+$('find-bubble-toggle').onclick=()=>chrome.storage.local.get({findBubbleEnabled:true},got=>{const next=got.findBubbleEnabled===false;chrome.storage.local.set({findBubbleEnabled:next},()=>drawFindBubbleToggle(next));});
