@@ -11,8 +11,8 @@
  // Unsynced edits live only in memory, so they must reach disk before anything is copied.
  async function settle(){
   if(typeof commit==='function')commit();
-  if(dirty&&sync){tell('Syncing before copying\u2026');await flush();}
-  if(dirty)throw Error('Changes could not be synced; nothing was copied.');
+  if(dirty&&sync){tell('Saving before copying\u2026');await flush();}
+  if(dirty)throw Error('Changes could not be saved; nothing was copied.');
   if(sync?.conflicts.length)throw Error('Resolve the conflicting entries first.');
  }
  // Connect to the copy and prove the entries came across before reporting success.

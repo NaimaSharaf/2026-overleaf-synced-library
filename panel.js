@@ -1,14 +1,13 @@
 const $=id=>document.getElementById(id);
 let dir=null,data=null,pending=new Map(),current=null,dirty=false,busy=false,foregroundBusy=false,actionWaiting=false,previewURL=null,previewGeneration=0,remembered=null,sync=null,syncTimer=null,boundTab=null,editGeneration=0;
 const tell=text=>$('status').textContent=text;
-function setDirty(){editGeneration++;dirty=true;tell('Syncing shortly…');clearTimeout(syncTimer);syncTimer=setTimeout(tick,900);}
+function setDirty(){editGeneration++;dirty=true;tell('Saving shortly…');clearTimeout(syncTimer);syncTimer=setTimeout(tick,900);}
 // The entry added most recently: highest "added" time; entries saved before this existed count as older, newest = lowest in the list.
 function newestRow(){let best=null;for(const r of data?.rows||[]){if(r.kind==='section')continue;if(!best||(r.added||0)>=(best.added||0))best=r;}return best;}
 function currentRow(){return data?.rows.find(r=>r.id===current&&r.kind!=='section');}
 // Every screenshot of the current entry is shown in order. Click one to enlarge; ↑ ↓ reorder, ✕ removes just that one.
 let previewURLs=[];
-function shotLabel(row){const n=Library.shots(row).length;return n>1?' ('+n+')':'';}
-function closeImage(){previewGeneration++;$('show').textContent='Show screenshots'+shotLabel(currentRow());for(const u of previewURLs)URL.revokeObjectURL(u);previewURLs=[];previewURL=null;$('preview').replaceChildren();$('preview').hidden=true;}
+function closeImage(){previewGeneration++;for(const u of previewURLs)URL.revokeObjectURL(u);previewURLs=[];previewURL=null;$('preview').replaceChildren();$('preview').hidden=true;}
 async function openImage(){
  const row=currentRow(),paths=Library.shots(row);if(!paths.length)return;
  const generation=++previewGeneration,folder=dir,key=paths.join('|');
@@ -27,11 +26,11 @@ async function openImage(){
     if((text==='↑'&&i===0)||(text==='↓'&&i===paths.length-1))continue;
     const b=document.createElement('button');b.type='button';b.className='shot-btn';b.textContent=text;b.title=title;b.setAttribute('aria-label',title+' ('+(i+1)+')');b.onclick=act;bar.append(b);}
    figure.append(bar);return figure;});
-  $('preview').replaceChildren(...figures);$('preview').hidden=false;$('show').textContent='Hide screenshots'+shotLabel(row);
+  $('preview').replaceChildren(...figures);$('preview').hidden=false;
  }catch(error){if(generation===previewGeneration)tell('Screenshots could not be loaded: '+error.message);}
 }
 function moveShot(i,step){const row=currentRow();if(!row)return;const list=Library.shots(row),j=i+step;if(j<0||j>=list.length)return;[list[i],list[j]]=[list[j],list[i]];Library.setShots(row,list);draw();setDirty();}
-function removeShot(i){const row=currentRow();if(!row)return;const list=Library.shots(row),[gone]=list.splice(i,1);pending.delete(gone);Library.setShots(row,list);draw();setDirty();tell('Screenshot removed.');}
+function removeShot(i){const row=currentRow();if(!row)return;globalThis.Undo?.mark('screenshot removal');const list=Library.shots(row),[gone]=list.splice(i,1);pending.delete(gone);if(row.pageShot===gone)delete row.pageShot;Library.setShots(row,list);draw();setDirty();tell('Screenshot removed.');}
 function commit(){const row=currentRow();if(row){row.sentence=$('sentence').value;row.link=$('link').value.trim();if($('notes').dataset.id===row.id&&$('notes').value!==(row.notes||''))row.notes=$('notes').value;}}
 function draw(){
  closeImage();$('results').replaceChildren();$('entry').replaceChildren();
@@ -45,12 +44,12 @@ function draw(){
  }
  if(!currentRow())current=newestRow()?.id||null;
  $('entry').value=current||'';const row=currentRow();$('editor').hidden=!row;
- if(row){$('keyword').textContent=row.keyword;$('keyword').hidden=!row.keyword;$('key-form').hidden=!!row.keyword;if(document.activeElement!==$('key-input'))$('key-input').value='';$('sentence').value=row.sentence;sentenceNote(row);$('link').value=row.link;if(document.activeElement!==$('notes')||$('notes').dataset.id!==row.id)$('notes').value=row.notes||'';$('notes').dataset.id=row.id;$('show').disabled=$('remove').disabled=!row.screenshot;}
+ if(row){$('keyword').textContent=row.keyword;$('keyword').hidden=!row.keyword;$('key-form').hidden=!!row.keyword;if(document.activeElement!==$('key-input'))$('key-input').value='';$('sentence').value=row.sentence;sentenceNote(row);$('link').value=row.link;if(document.activeElement!==$('notes')||$('notes').dataset.id!==row.id)$('notes').value=row.notes||'';$('notes').dataset.id=row.id;$('remove').disabled=!row.screenshot;}
  $('paste').textContent=Library.shots(row).length?'Paste another screenshot':'Paste screenshot';
- if(Library.shots(row).length)void openImage();
+ if(Library.shots(row).length)void openImage();else closeImage();
  drawHeading();
  $('location').textContent=dir?dir.name+' · '+(data?.name||'New library')+' · '+(data?.rows.length||0)+' rows':'Choose a library folder.';
- globalThis.DataPoints?.draw();
+ globalThis.DataPoints?.draw();globalThis.Feed?.draw();globalThis.Undo?.refresh();
 }
 async function active(ignoreLibrary=false){
  const [activeTab]=await chrome.tabs.query({active:true,currentWindow:true});
@@ -69,15 +68,15 @@ async function editor(type,keyword){const info=await active();if(data&&data.proj
 function run(fn,waitForSync=false){return async()=>{
  if(foregroundBusy||actionWaiting){tell('An action is already in progress. Please wait.');return;}
  if(busy){
-  if(!waitForSync){tell('Sync is in progress. Please try again in a moment.');return;}
-  actionWaiting=true;tell('Finishing sync, then running your action…');
+  if(!waitForSync){tell('Saving in progress. Please try again in a moment.');return;}
+  actionWaiting=true;tell('Finishing the save, then running your action…');
   const started=Date.now();
   while(busy&&Date.now()-started<15000)await new Promise(resolve=>setTimeout(resolve,30));
   actionWaiting=false;
-  if(busy){tell('Sync is taking longer than expected. Try again when it finishes.');return;}
+  if(busy){tell('Saving is taking longer than expected. Try again when it finishes.');return;}
  }
  if(waitForSync&&sync?.conflicts.length){tell('Resolve the conflicting entries first.');return;}
- busy=true;foregroundBusy=true;document.querySelectorAll('button,input,select,textarea').forEach(el=>el.disabled=true);try{await fn();if(dirty&&sync)await flush();}catch(e){tell(e.name==='AbortError'?'Cancelled.':e.message);}finally{busy=false;foregroundBusy=false;document.querySelectorAll('button,input,select,textarea').forEach(el=>el.disabled=false);const row=currentRow();$('show').disabled=$('remove').disabled=!row?.screenshot;lockConflicts();}};}
+ busy=true;foregroundBusy=true;document.querySelectorAll('button,input,select,textarea').forEach(el=>el.disabled=true);try{await fn();if(dirty&&sync)await flush();}catch(e){tell(e.name==='AbortError'?'Cancelled.':e.message);}finally{busy=false;foregroundBusy=false;document.querySelectorAll('button,input,select,textarea').forEach(el=>el.disabled=false);const row=currentRow();$('remove').disabled=!row?.screenshot;lockConflicts();}};}
 async function connect(handle){
  const loaded=await Library.read(handle);let next=loaded;
  if(!next){const info=await active(true);next=Library.empty(info.project,info.name);}
@@ -86,7 +85,7 @@ async function connect(handle){
  if(result.data.project.startsWith('websurfing:'))throw Error('This folder holds a Websurfing library. Websurfing mode has been removed; choose an Overleaf library folder.');
  dir=handle;sync=connection;data=result.data;pending=new Map();current=null;dirty=false;draw();showConflicts(result);
  const response=await fetch(chrome.runtime.getURL('viewer.html'));if(!response.ok)throw Error('Viewer unavailable.');await Library.write(dir,'viewer.html',await response.text());
- await sync.snapshot(data);tell('Connected to '+dir.name+'. Automatic sync is on. Open viewer.html and choose this folder.');remembered=handle;await remember(handle);
+ await sync.snapshot(data);tell('Connected to '+dir.name+'. Saving automatically. Open viewer.html and choose this folder.');remembered=handle;await remember(handle);
 }
 function discard(){return !dirty||confirm('Discard unsaved changes and open another library?');}
 $('folder').onclick=run(async()=>{if(!discard())return;const handle=await showDirectoryPicker({mode:'readwrite',id:'overleaf-library',...((dir||remembered)?{startIn:dir||remembered}:{})});await connect(handle);});
@@ -94,22 +93,54 @@ $('reconnect').onclick=run(async()=>{if(!discard())return;if(await remembered.re
 $('reload').onclick=run(async()=>{if(!dir)throw Error('Choose a folder first.');if(!discard())return;await connect(dir);});
 $('entry').onchange=()=>{commit();current=$('entry').value;draw();};
 $('sentence').oninput=$('link').oninput=$('notes').oninput=()=>{commit();sentenceNote(currentRow());setDirty();};
-const captureSelection=run(async()=>{if(!dir)throw Error('Choose a library folder first.');commit();const found=await editor('captureSelection');let row=data.rows.find(r=>r.kind!=='section'&&r.keyword.toLowerCase()===found.keyword.toLowerCase());if(!row){row={id:Library.uuid(),keyword:found.keyword,sentence:found.sentence||'',link:'',screenshot:'',incomplete:!!found.incomplete,added:Date.now()};data.rows.push(row);dirty=true;}current=row.id;draw();tell(found.incomplete?'Captured keyword. Paste its sentence; source context was unavailable.':dirty?'Entry ready. Save to folder to write it.':'Existing entry selected.');},true);
+// One undo point per visit to a text box, not per keystroke.
+for(const id of ['sentence','link','notes'])$(id).addEventListener('focus',()=>globalThis.Undo?.mark('typing'));
+// The citation key is copied to the clipboard as well, ready to paste into \cite{}.
+const captureSelection=run(async()=>{if(!dir)throw Error('Choose a library folder first.');commit();globalThis.Undo?.mark('capture');const found=await editor('captureSelection');const copied=await copyText(found.keyword);let row=data.rows.find(r=>r.kind!=='section'&&r.keyword.toLowerCase()===found.keyword.toLowerCase());if(!row){row={id:Library.uuid(),keyword:found.keyword,sentence:found.sentence||'',link:'',screenshot:'',incomplete:!!found.incomplete,added:Date.now()};data.rows.push(row);dirty=true;}current=row.id;draw();tell((found.incomplete?'Captured keyword. Paste its sentence; source context was unavailable.':dirty?'Entry ready. Save to folder to write it.':'Existing entry selected.')+(copied?' '+found.keyword+' copied to the clipboard.':' '+found.keyword+' will be copied the moment you click the panel.'));},true);
 $('capture').onclick=captureSelection;
 $('refresh').onclick=run(async()=>{commit();const row=currentRow();if(!row)return;needKey(row);const result=await editor('findInstances',[row.keyword]),match=result.matches[0];if(!match?.count)throw Error('Keyword not found; sentence kept.');row.sentence=match.sentence;row.incomplete=false;draw();setDirty();});
 const findCurrentInstances=run(async()=>{const row=currentRow();if(!row)return;needKey(row);tell('Finding instances of '+row.keyword+'…');const result=await editor('findInstances',row.keyword);$('results').replaceChildren();for(const match of result.matches){const section=document.createElement('section'),title=document.createElement('strong'),text=document.createElement('p');title.textContent='Line '+match.line;text.textContent=match.sentence+'\n'+match.before+match.match+match.after;section.append(title,text);$('results').append(section);}tell(result.matches.length+' matches in the open source file.');},true);
 $('find').onclick=findCurrentInstances;
+// Copying from the side panel fails with "Document is not focused" whenever the action was
+// started from the Overleaf page or the panel lost focus. Then the copy is done inside the
+// page itself, which is focused; failing that, it happens the moment you click the panel.
+let waitingCopy='';
+async function copyText(text){
+ if(!text)return false;
+ try{await navigator.clipboard.writeText(text);return true;}catch{}
+ try{
+  const [tab]=await chrome.tabs.query({active:true,currentWindow:true});
+  if(tab?.id){
+   const [done]=await chrome.scripting.executeScript({target:{tabId:tab.id},args:[text],func:value=>{
+    try{
+     const box=document.createElement('textarea');
+     box.value=value;box.style.cssText='position:fixed;top:0;left:0;opacity:0';
+     document.body.append(box);box.select();
+     const ok=document.execCommand('copy');box.remove();return ok;
+    }catch{return false;}
+   }});
+   if(done?.result)return true;
+  }
+ }catch{}
+ waitingCopy=text;
+ return false;
+}
+window.addEventListener('focus',()=>{
+ if(!waitingCopy)return;
+ const text=waitingCopy;
+ navigator.clipboard.writeText(text).then(()=>{waitingCopy='';tell(text+' copied to the clipboard.');}).catch(()=>{});
+});
 function keywordInstances(){
  const row=currentRow();if(!row)return;
  // Copy immediately while the click has clipboard activation; finding also works if copying is denied.
- navigator.clipboard.writeText(row.keyword).catch(()=>{});
+ void copyText(row.keyword);
  return findCurrentInstances();
 }
 $('keyword').onclick=keywordInstances;
 const findSelectionInSession=run(async()=>{
  if(!sync)throw Error('Choose a library folder first.');
  const found=await editor('captureSelection');
- let copied=true;try{await navigator.clipboard.writeText(found.keyword);}catch{copied=false;}
+ const copied=await copyText(found.keyword);
  commit();if(dirty)await flush();
  if(dirty)throw Error('Finish saving your edits, then try the search again.');
  applyResult(await sync.read());
@@ -123,7 +154,7 @@ const findSelectionInSession=run(async()=>{
  }
  const points=globalThis.DataPoints?.match(found.keyword)||[];
  if(points.length)DataPoints.select(points[0].id);
- tell((copied?'Copied “'+found.keyword+'”. ':'Could not copy to clipboard. ')+(matches.length?matches.length+' matching '+(matches.length===1?'entry':'entries')+' found in this session.':'No matching entry in this session.')+(points.length?' · '+points.length+' matching data point'+(points.length===1?'':'s')+' below.':''));
+ tell((copied?'Copied “'+found.keyword+'”. ':'“'+found.keyword+'” will be copied the moment you click the panel. ')+(matches.length?matches.length+' matching '+(matches.length===1?'entry':'entries')+' found in this session.':'No matching entry in this session.')+(points.length?' · '+points.length+' matching data point'+(points.length===1?'':'s')+' below.':''));
 },true);
 $('keyword-find').onclick=findSelectionInSession;
 
@@ -142,11 +173,10 @@ chrome.storage.local.get(['pendingFindSelection','pendingCaptureSelection'],got=
 });
 
 // Each new screenshot is added to the entry; earlier ones are kept.
-async function attach(blob){const row=currentRow();if(!row)throw Error('Capture or select an entry first.');const image=await Library.picture(blob),path='images/'+Library.uuid()+'.png';pending.set(path,image);Library.setShots(row,[...Library.shots(row),path]);draw();setDirty();tell('Screenshot added ('+Library.shots(row).length+' for this entry).');}
-$('paste').onclick=run(async()=>{if(!currentRow())throw Error('Select an entry first.');if(!await chrome.permissions.request({permissions:['clipboardRead']}))throw Error('Use ⌘V / Ctrl+V on the Paste screenshot button instead.');for(const item of await navigator.clipboard.read()){const type=item.types.find(t=>['image/png','image/jpeg','image/webp'].includes(t));if(type){await attach(await item.getType(type));return;}}throw Error('No screenshot found in the clipboard.');});
+async function attach(blob){const row=currentRow();if(!row)throw Error('Capture or select an entry first.');const image=await Library.picture(blob),path='images/'+Library.uuid()+'.png';pending.set(path,image);Library.setShots(row,[...Library.shots(row),path]);draw();setDirty();tell('Screenshot added ('+Library.shots(row).length+' for this entry).');return path;}
+$('paste').onclick=run(async()=>{if(!currentRow())throw Error('Select an entry first.');globalThis.Undo?.mark('screenshot');if(!await chrome.permissions.request({permissions:['clipboardRead']}))throw Error('Use ⌘V / Ctrl+V on the Paste screenshot button instead.');for(const item of await navigator.clipboard.read()){const type=item.types.find(t=>['image/png','image/jpeg','image/webp'].includes(t));if(type){await attach(await item.getType(type));return;}}throw Error('No screenshot found in the clipboard.');});
 $('paste').addEventListener('paste',event=>{event.preventDefault();const files=Array.from(event.clipboardData.items).filter(i=>i.kind==='file'&&i.type.startsWith('image/')).map(i=>i.getAsFile()).filter(Boolean);if(files.length)run(async()=>{for(const file of files)await attach(file);})();else tell('No image in clipboard.');});
-$('show').onclick=run(async()=>{if(!$('preview').hidden){closeImage();return;}await openImage();});
-$('remove').onclick=()=>{const row=currentRow();if(!row)return;const list=Library.shots(row);if(list.length>1&&!confirm('Remove all '+list.length+' screenshots from '+row.keyword+'?'))return;for(const path of list)pending.delete(path);Library.setShots(row,[]);draw();setDirty();};
+$('remove').onclick=()=>{const row=currentRow();if(!row)return;const list=Library.shots(row);if(list.length>1&&!confirm('Remove all '+list.length+' screenshots from '+row.keyword+'?'))return;globalThis.Undo?.mark('screenshot removal');for(const path of list)pending.delete(path);delete row.pageShot;Library.setShots(row,[]);draw();setDirty();};
 $('save').onclick=run(async()=>{if(!sync)throw Error('Choose a library folder first.');commit();await flush();tell('Folder is up to date.');});
 async function importOld(old){if(!dir||!data)throw Error('Choose an empty library folder first.');if(data.rows.length)throw Error('Use an empty library folder to import; existing entries are protected.');const migrated=await Library.migrate(old);if(data.project!==migrated.data.project)throw Error('Open the matching Overleaf project and choose a new folder for this session.');migrated.data.name=data.name;migrated.data.revision=data.revision;data=migrated.data;pending=migrated.pending;current=null;dirty=true;draw();tell('Imported '+data.rows.length+' rows, including '+pending.size+' screenshots. Click Save to folder.');}
 $('import').onchange=run(async()=>{const file=$('import').files[0];if(!file)return;if(file.size>100*1024*1024)throw Error('Import limit is 100 MB.');await importOld(JSON.parse(await file.text()));$('import').value='';});
@@ -155,28 +185,63 @@ window.addEventListener('beforeunload',event=>{if(dirty){event.preventDefault();
 let db;const ready=new Promise(resolve=>{const request=indexedDB.open('overleaf-local-folders',1);request.onupgradeneeded=()=>request.result.createObjectStore('settings');request.onerror=resolve;request.onsuccess=()=>{db=request.result;const get=db.transaction('settings').objectStore('settings').get('lastFolder');get.onsuccess=()=>{remembered=get.result;$('reconnect').hidden=!remembered;resolve();};get.onerror=resolve;};});
 async function remember(handle){await ready;if(!db)return;const tx=db.transaction('settings','readwrite');tx.objectStore('settings').put(handle,'lastFolder');$('reconnect').hidden=false;}
 draw();
-// Auto-reconnect to the last library folder: right away if Chrome still allows it, otherwise on your first click in the panel.
-let autoAsked=false;
-const autoConnect=run(async()=>{if(dir||!remembered)return;await connect(remembered);tell('Reconnected to '+remembered.name+'.');});
-ready.then(async()=>{try{if(remembered&&!dir&&await remembered.queryPermission({mode:'readwrite'})==='granted')await autoConnect();}catch{}});
-document.addEventListener('pointerdown',e=>{
- if(dir||!remembered||autoAsked||e.target.closest?.('#folder,#reconnect'))return;
- autoAsked=true;
- remembered.requestPermission({mode:'readwrite'}).then(ok=>{if(ok==='granted'&&!dir)return autoConnect();}).catch(()=>{});
+document.addEventListener('DOMContentLoaded',()=>void shotState());void shotState();
+// Ask for the screenshot permission at the start of the session, as soon as the library
+// folder is connected: Chrome only shows the prompt during a click or key press, so it waits
+// for your first one in the panel and asks once. "Turn on" is there if you say no.
+for(const type of ['pointerdown','keydown'])document.addEventListener(type,e=>{
+ if(shotAsked||shotAllowed||!dir||e.target.closest?.('#folder,#reconnect,#shot-state'))return;
+ shotAsked=true;
+ chrome.permissions.request({origins:SHOT_ORIGINS})
+  .then(ok=>{shotAllowed=!!ok;if(!ok)shotProblem='not allowed yet — Capture weblink will ask again, or use Turn on';shotState();})
+  .catch(error=>{shotProblem=error.message;shotState();});
 },true);
+// Always reopen the last library folder. Straight away when Chrome still remembers the
+// permission; otherwise at the first click or key press in the panel, because Chrome only
+// lets an extension ask for folder access during a gesture. If that ask is dismissed it is
+// tried again on the next gesture, and whenever the panel comes back into view.
+let asking=false;
+const autoConnect=run(async()=>{if(dir||!remembered)return;await connect(remembered);tell('Reconnected to '+remembered.name+'.');});
+async function silentReconnect(){
+ if(dir||!remembered||asking)return false;
+ asking=true;
+ try{if(await remembered.queryPermission({mode:'readwrite'})==='granted'){asking=false;if(!dir)await autoConnect();return true;}}
+ catch{}
+ asking=false;return false;
+}
+async function gestureReconnect(){
+ if(dir||!remembered||asking)return;
+ asking=true;
+ try{
+  const allowed=await remembered.requestPermission({mode:'readwrite'})==='granted';
+  asking=false;
+  if(allowed&&!dir)await autoConnect();
+  else if(!allowed)tell('Reopening "'+remembered.name+'" needs your OK — click anywhere in the panel to try again.');
+ }catch{asking=false;}
+}
+ready.then(async()=>{
+ if(await silentReconnect())return;
+ if(remembered&&!dir)tell('Reopening "'+remembered.name+'" — click anywhere in the panel to allow it.');
+});
+for(const type of ['pointerdown','keydown'])document.addEventListener(type,e=>{
+ if(dir||!remembered||asking||e.target.closest?.('#folder,#reconnect'))return;
+ gestureReconnect();
+},true);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)silentReconnect();});
 
 function lockConflicts(){
  const blocked=!!sync?.conflicts.length;
- document.querySelectorAll('#editor button,#editor input,#editor textarea,#capture,#add-manual,#key-input,#key-set,#keyword-find,#save,#import,#legacy').forEach(el=>{const disabled=blocked||foregroundBusy||(['show','remove'].includes(el.id)&&!currentRow()?.screenshot);if(el.disabled!==disabled)el.disabled=disabled;});
+ document.querySelectorAll('#editor button,#editor input,#editor textarea,#capture,#add-manual,#key-input,#key-set,#keyword-find,#save,#import,#legacy').forEach(el=>{const disabled=blocked||foregroundBusy||(el.id==='remove'&&!currentRow()?.screenshot);if(el.disabled!==disabled)el.disabled=disabled;});
+ globalThis.Undo?.refresh();
 }
 function showConflicts(result){
- renderSyncConflicts($('conflicts'),result.conflicts,data,(key,value)=>run(async()=>{applyResult(await sync.resolve(key,value));tell(sync.conflicts.length?'Resolve the remaining versions.':'Conflict resolved and synchronized.');})(),dir);lockConflicts();
+ renderSyncConflicts($('conflicts'),result.conflicts,data,(key,value)=>run(async()=>{applyResult(await sync.resolve(key,value));tell(sync.conflicts.length?'Resolve the remaining versions.':'Conflict resolved and saved.');})(),dir);lockConflicts();
 }
 function applyResult(result){
  const before=new Set((data?.rows||[]).map(r=>r.id)),fresh=result.data.rows.filter(r=>r.kind!=='section'&&!before.has(r.id));
  if(data&&fresh.length&&!$('editor').contains(document.activeElement)){const newest=fresh.reduce((a,b)=>(b.added||0)>=(a.added||0)?b:a);current=newest.id;}
  const changed=JSON.stringify(data?.rows)!==JSON.stringify(result.data.rows);data=result.data;dirty=false;
- if(changed)draw();else globalThis.DataPoints?.draw();showConflicts(result);
+ if(changed)draw();else globalThis.DataPoints?.draw();globalThis.Feed?.draw();showConflicts(result);
  if(result.conflicts.length)tell('Conflicting edits found. Choose the version to keep below.');
  else if(result.snapshotError)tell(result.snapshotError);
 }
@@ -189,7 +254,7 @@ async function flush(){
  for(const [path,blob] of pending)if(sent.rows.some(r=>Library.shots(r).includes(path))||(sent.datapoints||[]).some(d=>DataPoints.shots(d).includes(path)))pending.delete(path);
  if(generation!==editGeneration){Object.assign(sync,result.localContext);dirty=true;return;}
  applyResult(result);
- if(!result.conflicts.length&&!result.snapshotError)tell('Synchronized with the local folder.');
+ if(!result.conflicts.length&&!result.snapshotError)tell('Saved to the library folder.');
 }
 async function tick(){
  if(!sync||busy||actionWaiting)return;busy=true;
@@ -200,7 +265,7 @@ async function tick(){
    const changed=result.data.revision!==data.revision;applyResult(result);if(changed&&!result.conflicts.length)tell('Updated from the viewer.');
   }
   if(!sync.conflicts.length&&!dirty)await handleViewerRequest();
- }catch(error){tell('Sync needs attention: '+error.message);}
+ }catch(error){tell('Saving needs attention: '+error.message);}
  finally{busy=false;lockConflicts();}
 }
 let processingRequest=false;
@@ -242,7 +307,7 @@ $('open-viewer').onclick=async()=>{
   const token=Library.uuid();
   await new Promise((resolve,reject)=>{const tx=db.transaction('settings','readwrite');tx.objectStore('settings').put(folder,'viewer:'+token);tx.oncomplete=resolve;tx.onerror=tx.onabort=()=>reject(tx.error||Error('Could not connect the viewer.'));});
   await chrome.tabs.create({url:chrome.runtime.getURL('viewer-tab.html')+'?folder='+encodeURIComponent(token)});
-  tell('Viewer opened for '+folder.name+'. Changes sync automatically.');
+  tell('Viewer opened for '+folder.name+'. Changes save automatically.');
  }catch(error){tell(error.message);}
 };
 
@@ -254,11 +319,78 @@ async function paperTab(){
  if(!tab)throw Error('Open the paper or web page in a tab first.');
  return tab;
 }
+// A screenshot of that page is added to the entry at the same time. Chrome can only
+// photograph the tab in front of its window, so a paper sitting in a background tab is
+// brought forward for a moment and the tab you were on is put back afterwards.
+function shotBlob(dataURL){
+ // Built by hand rather than with fetch(): an extension page's CSP blocks fetching data: URLs.
+ const [head,base64]=dataURL.split(',');
+ const type=(head.match(/data:([^;]+)/)||[,'image/png'])[1];
+ const binary=atob(base64),bytes=new Uint8Array(binary.length);
+ for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);
+ return new Blob([bytes],{type});
+}
+// captureVisibleTab insists on the literal <all_urls> pattern: https://*/* plus http://*/*
+// covers the same pages but Chrome refuses it with "Either the '<all_urls>' or 'activeTab'
+// permission is required".
+const SHOT_ORIGINS=['<all_urls>'];
+let shotProblem='',shotAllowed=false,shotAsked=false;
+// A line under the Weblink row that says whether page screenshots can be taken, and why the
+// last one failed — the status line at the bottom is overwritten by the next save message.
+async function shotState(){
+ const box=$('shot-state');if(!box)return;
+ let allowed=false;try{allowed=await chrome.permissions.contains({origins:SHOT_ORIGINS});}catch{}
+ shotAllowed=allowed;
+ box.replaceChildren();
+ const text=document.createElement('span');
+ text.textContent=allowed?'Page screenshots: on.':'Page screenshots: off — Chrome needs permission to see the page. ';
+ box.append(text);
+ if(!allowed){
+  const btn=document.createElement('button');btn.type='button';btn.className='link';btn.textContent='Turn on';
+  btn.onclick=async()=>{
+   try{await chrome.permissions.request({origins:SHOT_ORIGINS});}catch(error){shotProblem=error.message;}
+   shotState();
+  };
+  box.append(btn);
+ }
+ if(shotProblem){const why=document.createElement('span');why.className='note';why.textContent=' Last try: '+shotProblem;box.append(why);}
+}
+async function captureTabShot(tab){
+ const row=currentRow();if(!row){shotProblem='no entry was selected';void shotState();return ' (no screenshot: no entry selected)';}
+ let restore=null;
+ try{
+  const [front]=await chrome.tabs.query({active:true,windowId:tab.windowId});
+  if(front?.id!==tab.id){
+   restore=front?.id||null;
+   await chrome.tabs.update(tab.id,{active:true});
+   await new Promise(resolve=>setTimeout(resolve,400));   // give the page a moment to paint
+  }
+  const image=await chrome.tabs.captureVisibleTab(tab.windowId,{format:'png'});
+  // Capturing again replaces the previous page shot in place, rather than piling up copies
+  // of the same page; sentence screenshots pasted by hand are left alone.
+  const before=Library.shots(row),at=row.pageShot?before.indexOf(row.pageShot):-1;
+  if(at>=0){before.splice(at,1);pending.delete(row.pageShot);Library.setShots(row,before);}
+  const path=await attach(shotBlob(image));
+  if(at>=0){const list=Library.shots(row),now=list.indexOf(path);if(now>=0){list.splice(now,1);list.splice(at,0,path);Library.setShots(row,list);}}
+  // Remembered as the entry's page shot, so the captured-entries list previews the page
+  // itself rather than a sentence screenshot pasted later.
+  if(path){row.pageShot=path;setDirty();draw();}
+  shotProblem='';void shotState();
+  return at>=0?' · screenshot retaken':' + screenshot';
+ }catch(error){console.error('[OSL] page screenshot failed',error);shotProblem=error.message;void shotState();return ' (no screenshot: '+error.message+')';}
+ finally{if(restore)await chrome.tabs.update(restore,{active:true}).catch(()=>{});}
+}
 $('capture-link').onclick=run(async()=>{
  const row=currentRow();if(!row)throw Error('Capture or select an entry first.');
+ globalThis.Undo?.mark('weblink capture');
+ // Asked for on the first capture only; Chrome answers straight away once it is granted.
+ const allowed=await chrome.permissions.request({origins:SHOT_ORIGINS}).catch(error=>error.message);
  const tab=await paperTab();
  $('link').value=tab.url;commit();setDirty();draw();
- tell('Weblink captured: '+(tab.title||tab.url).slice(0,80));
+ if(allowed!==true){shotProblem=typeof allowed==='string'?allowed:'Chrome did not grant access to websites';void shotState();}
+ const shot=allowed===true?await captureTabShot(tab)
+  :' (no screenshot: '+(typeof allowed==='string'?allowed:'site access was not granted — use "Turn on" under the Weblink row')+')';
+ tell('Weblink captured'+shot+': '+(tab.title||tab.url).slice(0,80));
 });
 $('open-link').onclick=async()=>{
  try{
@@ -266,7 +398,10 @@ $('open-link').onclick=async()=>{
   if(!value)throw Error('Add a weblink first.');
   let url;try{url=new URL(value);}catch{throw Error('Enter a complete web address starting with https:// or http://.');}
   if(!['https:','http:'].includes(url.protocol))throw Error('Use a web address starting with https:// or http://.');
-  await chrome.windows.create({url:url.href,type:'normal',focused:true});
+  // A new tab beside the Overleaf one, in the window you are working in, rather than a
+  // separate window; the side panel stays where it is.
+  const [here]=await chrome.tabs.query({active:true,currentWindow:true});
+  await chrome.tabs.create({url:url.href,active:true,...(here?{windowId:here.windowId,index:here.index+1}:{})});
  }catch(error){tell(error.message);}
 };
 
@@ -297,7 +432,7 @@ function applyHeading(){
  input.blur();draw();setDirty();
  tell(row.keyword+' moved under '+(made?'the new heading':'')+' "'+target.title+'".'+(made?' It is a new house in Paper City.':''));
 }
-$('heading-form').onsubmit=e=>{e.preventDefault();applyHeading();};
+$('heading-form').onsubmit=e=>{e.preventDefault();globalThis.Undo?.mark('heading change');applyHeading();};
 $('heading').onkeydown=e=>{if(e.key==='Escape'){$('heading').value=headingOf(current)?.title||'';$('heading').blur();}};
 
 // Add a citation by typing its key (no Overleaf selection needed). The sentence stays empty
@@ -315,6 +450,7 @@ function entryName(row){if(row.keyword)return row.keyword;let site='';try{site=n
 // same heading) and edit it here like any other entry — key, sentence, weblink, screenshots,
 // notes, BibTeX. The duplicate-key check happens when the citation key is set.
 $('add-manual').onclick=()=>{
+ globalThis.Undo?.mark('new entry');
  if(!dir||!data){tell('Choose a library folder first.');return;}
  if(foregroundBusy){tell('An action is already in progress. Please wait.');return;}
  if(sync?.conflicts.length){tell('Resolve the conflicting versions first.');return;}
@@ -323,7 +459,7 @@ $('add-manual').onclick=()=>{
  const here=data.rows.findIndex(r=>r.id===current);
  if(here<0)data.rows.push(row);else data.rows.splice(here+1,0,row);
  current=row.id;setDirty();draw();$('key-input').focus();
- tell('New entry. Fill it in here; it syncs automatically.');
+ tell('New entry. Fill it in here; it saves automatically.');
 };
 
 // Add the citation key later to an entry that was added with only a link.

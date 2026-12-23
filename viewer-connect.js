@@ -20,7 +20,7 @@
   await control(async()=>{
    const connection=new SyncLibrary(folder,'HTML viewer'),result=await connection.open();
    dir=folder;sync=connection;data=result.data;dirty=false;pending.clear();page=0;
-   showConflicts(result);tell('Connected to '+folder.name+'. Automatic sync is on.');
+   showConflicts(result);tell('Connected to '+folder.name+'. Saving automatically.');
   })();
  }catch(error){tell(error.message);}
 })();

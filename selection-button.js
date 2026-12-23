@@ -3,7 +3,16 @@
 // in the open session, or capture it as an entry — the same two actions as the side panel.
 (() => {
  if(window.__oslFindBubble)return;window.__oslFindBubble=true;   // one bar per frame
- let bar=null,enabled=true;
+ let bar=null,enabled=true,dead=false;
+ // After the extension is reloaded or updated, this script is orphaned: every chrome.* call
+ // throws "Extension context invalidated". Check first, and retire the bar instead of throwing.
+ const alive=()=>{try{return !!chrome.runtime?.id;}catch{return false;}};
+ function retire(button){
+  dead=true;
+  if(button){button.textContent='Reload the page';button.title='The extension was reloaded. Refresh this Overleaf tab to use the buttons again.';button.classList.add('osl-done');}
+  for(const other of bar?.querySelectorAll('button')||[])if(other!==button)other.disabled=true;
+  setTimeout(removeBar,2500);
+ }
  console.log('[OSL] selection buttons ready in',location.href);
 
  const ACTIONS=[
@@ -13,10 +22,12 @@
    title:'Capture this selection into the open session, as the panel’s Capture selection button does'}
  ];
 
- chrome.storage.local.get({findBubbleEnabled:true},got=>{enabled=got.findBubbleEnabled!==false;});
- chrome.storage.onChanged.addListener((changes,area)=>{
-  if(area==='local'&&changes.findBubbleEnabled){enabled=changes.findBubbleEnabled.newValue!==false;if(!enabled)removeBar();}
- });
+ try{
+  chrome.storage.local.get({findBubbleEnabled:true},got=>{enabled=got?.findBubbleEnabled!==false;});
+  chrome.storage.onChanged.addListener((changes,area)=>{
+   if(area==='local'&&changes.findBubbleEnabled){enabled=changes.findBubbleEnabled.newValue!==false;if(!enabled)removeBar();}
+  });
+ }catch{dead=true;}
 
  function removeBar(){if(bar){bar.remove();bar=null;}}
 
@@ -43,7 +54,9 @@
    button.addEventListener('mousedown',e=>{e.preventDefault();e.stopPropagation();});
    button.addEventListener('click',e=>{
     e.preventDefault();e.stopPropagation();
-    chrome.runtime.sendMessage({type:action.type}).catch(()=>{});
+    if(!alive()){retire(button);return;}
+    try{chrome.runtime.sendMessage({type:action.type})?.catch?.(()=>{});}
+    catch{retire(button);return;}
     button.textContent=action.busy;button.classList.add('osl-done');
     for(const other of bar.querySelectorAll('button'))if(other!==button)other.disabled=true;
     setTimeout(removeBar,900);
@@ -55,6 +68,7 @@
 
  document.addEventListener('mouseup',()=>{
   setTimeout(()=>{
+   if(dead||!alive()){removeBar();return;}
    if(!enabled){removeBar();return;}
    if(!selectedText()){removeBar();return;}
    const rect=window.getSelection().getRangeAt(0).getBoundingClientRect();

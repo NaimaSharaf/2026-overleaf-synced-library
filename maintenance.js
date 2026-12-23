@@ -11,8 +11,8 @@
  async function settle(){
   if(!dir)throw Error('Choose a library folder first.');
   if(typeof commit==='function')commit();
-  if(dirty&&sync){tell('Syncing before tidying up…');await flush();}
-  if(dirty)throw Error('Changes could not be synced; nothing was changed on disk.');
+  if(dirty&&sync){tell('Saving before tidying up…');await flush();}
+  if(dirty)throw Error('Changes could not be saved; nothing was changed on disk.');
   if(sync?.conflicts.length)throw Error('Resolve the conflicting entries first.');
  }
 

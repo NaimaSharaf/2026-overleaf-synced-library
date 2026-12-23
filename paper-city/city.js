@@ -225,7 +225,7 @@ $('card-close').onclick=closeCard;
 let notesTimer=0,notesDirty=null;
 function flushNotes(){clearTimeout(notesTimer);const d=notesDirty;notesDirty=null;if(!d)return;
  editLibrary(next=>{const row=next.rows.find(x=>x.id===d.id);if(!row||(row.notes||'')===d.value)return false;row.notes=d.value;},'Notes saved. They show in your viewer too.');}
-$('card-notes').oninput=e=>{const ta=e.target;notesDirty={id:ta.dataset.id,value:ta.value};$('card-notes-status').textContent='Saving…';clearTimeout(notesTimer);notesTimer=setTimeout(()=>{flushNotes();$('card-notes-status').textContent='Saved · synced with your viewer';},900);};
+$('card-notes').oninput=e=>{const ta=e.target;notesDirty={id:ta.dataset.id,value:ta.value};$('card-notes-status').textContent='Saving…';clearTimeout(notesTimer);notesTimer=setTimeout(()=>{flushNotes();$('card-notes-status').textContent='Saved · shared with your viewer';},900);};
 $('card-notes').onblur=flushNotes;
 // BibTeX = same field as in the viewer and the capture panel
 let bibTimer=0,bibDirty=null,bibBox=null;

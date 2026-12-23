@@ -6,7 +6,7 @@ The HTML viewer is the main workspace. A lightweight extension reads Overleaf se
 1. In your current extension, save a complete JSON backup before updating.
 2. Copy this package's files into the folder used by your existing unpacked extension, replacing matching files. Keep that installation instead of uninstalling it so your old browser records remain available. Reload it at `chrome://extensions`, then refresh Overleaf.
 3. Open the extension panel. Click **Choose library folder**. Use a new, empty folder for this project, or select your previous Local Capture 2.0 folder to upgrade it.
-4. For a new folder, open **Import an existing session** and choose your old JSON. Alternatively, use **Import this extension's old working table** if this is the same extension installation. Imports preserve sentences, links, screenshots, headings and row order. They synchronize automatically after import.
+4. For a new folder, open **Import an existing session** and choose your old JSON. Alternatively, use **Import this extension's old working table** if this is the same extension installation. Imports preserve sentences, links, screenshots, headings and row order. They save automatically after import.
 5. Open `viewer.html` from that folder in Chrome or Edge. Click **Open library folder** and choose the SAME folder.
 6. Keep the capture extension panel open for Overleaf actions. Use **Reconnect folder** in either interface after restarting. Chrome may ask you to renew folder access.
 
@@ -14,10 +14,11 @@ The extension writes the current viewer.html into the folder when it connects. A
 
 ## Everyday use
 - Select a citation key in Overleaf and click **Capture selection** in the extension, or **Capture from Overleaf** in the viewer. The viewer's button sends a local request to the extension. Keep the project open in a single Overleaf tab, or capture once in the intended tab to establish it as the target.
-- Edit sentences, links, section headings or row order in the viewer. Edits synchronize after a short typing pause. Changes on the other side are checked about every 2.5 seconds; inactive browser tabs can be throttled, so timing is not guaranteed.
+- Edit sentences, links, section headings or row order in the viewer. Edits save after a short typing pause. Changes on the other side are checked about every 2.5 seconds; inactive browser tabs can be throttled, so timing is not guaranteed.
 - Paste/upload/replace screenshots from either side. Images stay in separate files and load only when you open them. The sentence stays above the expanded image. Search and pagination keep the viewer to 30 rendered rows at a time.
 - Use **Refresh sentence** or **Find instances** in the viewer to request fresh source text from the extension. These actions search the open source file only. Refresh uses the first matching occurrence. No bibliography fetches are enabled.
-- **Sync now** flushes pending edits. Wait for the synchronized message before closing either interface. If the extension panel is closed, the viewer can still edit local data, but Overleaf requests cannot be handled until the panel reconnects.
+- **Capture weblink** puts the address of the page you are viewing into the entry and takes a screenshot of that page at the same time. A paper in a background tab is brought forward for a moment and your tab is put back afterwards. Pressing it again replaces both the link and that screenshot, in place, leaving screenshots you pasted by hand alone. The page shot is what the captured-entries list shows as the thumbnail. Chrome asks once for access to websites; without it the link is still captured and the panel says why. Replaced screenshots stay in `images/` until **Clean up screenshots…**.
+- **Save** writes pending edits to the library folder. Wait for the saved message before closing either interface. If the extension panel is closed, the viewer can still edit local data, but Overleaf requests cannot be handled until the panel reconnects.
 
 ## How updates are protected
 Each successful edit writes a new, uniquely named change file. Two windows cannot overwrite each other's change files. Changes to different entries merge automatically. When both sides change the same entry, or concurrently reorder rows, both versions are retained and a conflict panel asks which one to keep. Screenshot versions can be previewed there. Editing is paused until conflicts are resolved. Entries are the unit of conflict detection, so simultaneous changes to different fields of the same entry can still require a choice.

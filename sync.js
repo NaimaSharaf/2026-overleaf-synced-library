@@ -28,7 +28,7 @@ globalThis.SyncLibrary=class SyncLibrary {
   return this.open();
  }
  async open(){
-  let file;try{file=await (await this.dir.getFileHandle('sync-base.json')).getFile();}catch(error){if(error.name==='NotFoundError')throw Error('Open and save this folder in the updated capture extension first to enable synchronization.');throw error;}
+  let file;try{file=await (await this.dir.getFileHandle('sync-base.json')).getFile();}catch(error){if(error.name==='NotFoundError')throw Error('Open and save this folder in the updated capture extension first to enable saving.');throw error;}
   this.base=Library.validate(JSON.parse(await file.text()));
   this.journal=await this.dir.getDirectoryHandle('changes',{create:true});
   return this.read();
@@ -83,7 +83,7 @@ globalThis.SyncLibrary=class SyncLibrary {
  }
  async snapshot(data){
   if(this.conflicts.length)return;
-  // session.json is a compatibility snapshot; synchronization reads the immutable journal.
+  // session.json is a compatibility snapshot; saving replays the immutable journal.
   await Library.write(this.dir,'session.json',JSON.stringify({...data,savedAt:new Date().toISOString()},null,2));
  }
  async publish(changes,pending=new Map()){
@@ -92,7 +92,7 @@ globalThis.SyncLibrary=class SyncLibrary {
   let eventId=null;
   if(changes.length){const id=crypto.randomUUID();eventId=id;await Library.write(this.journal,id+'.json',JSON.stringify({id,project:this.base.project,actor:this.actor,at:new Date().toISOString(),changes}));}
   pending.clear();const result=await this.read();
-  try{await this.snapshot(result.data);}catch(error){result.snapshotError='Changes synchronized, but session.json could not be refreshed: '+error.message;}
+  try{await this.snapshot(result.data);}catch(error){result.snapshotError='Changes saved, but session.json could not be refreshed: '+error.message;}
   result.eventId=eventId;return result;
  }
  async save(data,pending=new Map()){

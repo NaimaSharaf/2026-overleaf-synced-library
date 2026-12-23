@@ -1,17 +1,17 @@
 const $=id=>document.getElementById(id);let dir=null,data=null,dirty=false,busy=false,foregroundBusy=false,actionWaiting=false,page=0,dragged=null,sync=null,syncTimer=null,editGeneration=0;const pending=new Map(),urls=new Set(),pageSize=30;
 const tell=text=>$('status').textContent=text;
 function release(){for(const url of urls)URL.revokeObjectURL(url);urls.clear();}
-function edited(){editGeneration++;dirty=true;tell('Syncing shortly…');clearTimeout(syncTimer);syncTimer=setTimeout(tick,900);}
+function edited(){editGeneration++;dirty=true;tell('Saving shortly…');clearTimeout(syncTimer);syncTimer=setTimeout(tick,900);}
 function canDiscard(){return !dirty||confirm('Discard unsaved changes and reload?');}
 function control(fn,waitForSync=false){return async()=>{
  if(foregroundBusy||actionWaiting){tell('An action is already in progress. Please wait.');return;}
  if(busy){
-  if(!waitForSync){tell('Sync is in progress. Please try again in a moment.');return;}
-  actionWaiting=true;tell('Finishing sync, then capturing your selection…');
+  if(!waitForSync){tell('Saving in progress. Please try again in a moment.');return;}
+  actionWaiting=true;tell('Finishing the save, then capturing your selection…');
   const started=Date.now();
   while(busy&&Date.now()-started<15000)await new Promise(resolve=>setTimeout(resolve,30));
   actionWaiting=false;
-  if(busy){tell('Sync is taking longer than expected. Try Capture selection again when it finishes.');return;}
+  if(busy){tell('Saving is taking longer than expected. Try Capture selection again when it finishes.');return;}
  }
  if(waitForSync&&sync?.conflicts.length){tell('Resolve the conflicting entries before capturing.');return;}
  busy=true;foregroundBusy=true;document.querySelectorAll('button,input,textarea,select').forEach(el=>el.disabled=true);try{await fn();if(dirty&&sync)await flush();}catch(e){tell(e.name==='AbortError'?'Cancelled.':e.message);}finally{busy=false;foregroundBusy=false;render();}};}
@@ -82,9 +82,9 @@ function render(){
  }
  lockConflicts();
 }
-$('folder').onclick=control(async()=>{if(!canDiscard())return;const chosen=await showDirectoryPicker({mode:'readwrite',id:'evidence-viewer',...((dir||viewerFolder)?{startIn:dir||viewerFolder}:{})});const loaded=await Library.read(chosen);if(!loaded)throw Error('Choose a library folder containing session.json.');const connection=new SyncLibrary(chosen,'HTML viewer');const result=await connection.open();dir=chosen;sync=connection;data=result.data;dirty=false;pending.clear();page=0;showConflicts(result);tell('Connected. Changes sync automatically while the capture panel is open.');rememberViewerFolder(chosen);});
+$('folder').onclick=control(async()=>{if(!canDiscard())return;const chosen=await showDirectoryPicker({mode:'readwrite',id:'evidence-viewer',...((dir||viewerFolder)?{startIn:dir||viewerFolder}:{})});const loaded=await Library.read(chosen);if(!loaded)throw Error('Choose a library folder containing session.json.');const connection=new SyncLibrary(chosen,'HTML viewer');const result=await connection.open();dir=chosen;sync=connection;data=result.data;dirty=false;pending.clear();page=0;showConflicts(result);tell('Connected. Changes save automatically while the capture panel is open.');rememberViewerFolder(chosen);});
 $('json').onchange=control(async()=>{if(!canDiscard())return;const file=$('json').files[0];if(!file)return;const loaded=Library.validate(JSON.parse(await file.text()));dir=null;sync=null;data=loaded;dirty=false;page=0;tell('Read-only view. Use Open library folder to edit. Screenshot paths are relative to viewer.html.');});
-$('reload').onclick=control(async()=>{if(!canDiscard())return;applyResult(await sync.read());tell('Loaded synchronized data.');});
+$('reload').onclick=control(async()=>{if(!canDiscard())return;applyResult(await sync.read());tell('Loaded saved data.');});
 $('save').onclick=control(async()=>{await flush();tell('Folder is up to date.');});
 $('section').onclick=()=>{const title=prompt('Section heading');if(title?.trim()){data.rows.push({id:Library.uuid(),kind:'section',title:title.trim()});edited();page=Math.floor((data.rows.length-1)/pageSize);render();}};
 $('search').oninput=()=>{page=0;render();};$('prev').onclick=()=>{page--;render();};$('next').onclick=()=>{page++;render();};
@@ -112,7 +112,7 @@ async function flush(){
  const result=await sync.save(sent,images);
  for(const [path] of pending)if(sent.rows.some(r=>Library.shots(r).includes(path)))pending.delete(path);
  if(generation!==editGeneration){Object.assign(sync,result.localContext);dirty=true;return;}
- applyResult(result);if(!result.conflicts.length&&!result.snapshotError)tell('Synchronized with the capture extension.');
+ applyResult(result);if(!result.conflicts.length&&!result.snapshotError)tell('Saved · shared with the capture extension.');
 }
 async function tick(){
  if(!sync||busy||actionWaiting)return;busy=true;
@@ -122,7 +122,7 @@ async function tick(){
    const result=await sync.read();if(generation!==editGeneration){Object.assign(sync,context);return;}
    const changed=result.data.revision!==data.revision;applyResult(result);if(changed&&!result.conflicts.length)tell('Updated from the capture extension.');
   }
- }catch(error){tell('Sync needs attention: '+error.message);}finally{busy=false;lockConflicts();}
+ }catch(error){tell('Saving needs attention: '+error.message);}finally{busy=false;lockConflicts();}
 }
 async function sendRequest(type,rowId){
  if(!sync||!dir)throw Error('Open the shared library folder first.');if(dirty)await flush();if(sync.conflicts.length)throw Error('Resolve conflicts first.');
@@ -150,7 +150,38 @@ try{
  request.onsuccess=()=>{viewerDB=request.result;const read=viewerDB.transaction('settings').objectStore('settings').get('folder');read.onsuccess=()=>{if(!new URL(location.href).searchParams.has('folder')){viewerFolder=read.result;$('reconnect').hidden=!viewerFolder;}};};
 }catch{}
 function rememberViewerFolder(folder){viewerFolder=folder;$('reconnect').hidden=false;if(viewerDB){const tx=viewerDB.transaction('settings','readwrite');tx.objectStore('settings').put(folder,'folder');}}
-$('reconnect').onclick=control(async()=>{
- if(!canDiscard())return;if(await viewerFolder.requestPermission({mode:'readwrite'})!=='granted')throw Error('Folder access was not granted.');
- const connection=new SyncLibrary(viewerFolder,'HTML viewer'),result=await connection.open();dir=viewerFolder;sync=connection;data=result.data;dirty=false;pending.clear();page=0;showConflicts(result);tell('Reconnected. Automatic sync is on.');
+const openRemembered=control(async()=>{
+ const connection=new SyncLibrary(viewerFolder,'HTML viewer'),result=await connection.open();dir=viewerFolder;sync=connection;data=result.data;dirty=false;pending.clear();page=0;showConflicts(result);tell('Reconnected. Saving automatically.');
 });
+$('reconnect').onclick=async()=>{
+ if(!canDiscard())return;
+ if(await viewerFolder.requestPermission({mode:'readwrite'})!=='granted'){tell('Folder access was not granted.');return;}
+ await openRemembered();
+};
+// Always reopen the last library folder: straight away when the browser still remembers the
+// permission, otherwise at the first click or key press on the page (browsers only ask for
+// folder access during a gesture). A dismissed ask is retried on the next gesture.
+let viewerAsking=false;
+async function viewerSilentReconnect(){
+ if(dir||!viewerFolder||viewerAsking)return false;
+ viewerAsking=true;
+ try{if(await viewerFolder.queryPermission({mode:'readwrite'})==='granted'){viewerAsking=false;if(!dir)await openRemembered();return true;}}
+ catch{}
+ viewerAsking=false;return false;
+}
+async function viewerGestureReconnect(){
+ if(dir||!viewerFolder||viewerAsking)return;
+ viewerAsking=true;
+ try{
+  const allowed=await viewerFolder.requestPermission({mode:'readwrite'})==='granted';
+  viewerAsking=false;
+  if(allowed&&!dir)await openRemembered();
+  else if(!allowed)tell('Reopening "'+viewerFolder.name+'" needs your OK — click anywhere on the page to try again.');
+ }catch{viewerAsking=false;}
+}
+setTimeout(()=>{viewerSilentReconnect().then(done=>{if(!done&&viewerFolder&&!dir)tell('Reopening "'+viewerFolder.name+'" — click anywhere on the page to allow it.');});},300);
+for(const type of ['pointerdown','keydown'])document.addEventListener(type,e=>{
+ if(dir||!viewerFolder||viewerAsking||e.target.closest?.('#folder,#reconnect'))return;
+ viewerGestureReconnect();
+},true);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)viewerSilentReconnect();});
