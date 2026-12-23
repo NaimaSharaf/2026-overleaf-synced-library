@@ -65,7 +65,10 @@ Select Websurfing in the extension's Mode menu, then choose an empty folder to s
 ## Heading edits merge automatically (2.2.7)
 If the viewer changes a section heading while Paper City saves that section's layout (or any two windows change different fields of the same entry at the same time), the changes are now combined automatically instead of stopping sync with a "Choose which version to keep" box. A real conflict (both windows changed the same field) still asks you. Reload the extension, reconnect the folder, and refresh viewer.html; Paper City needs its matching sync.js update too.
 
-## BibTeX and citation copy (2.3.0)
+## BibTeX removed (December 2026)
+The BibTeX box, Copy citation and Copy BibTeX are gone from the capture panel, the viewer and Paper City, and `bibtex.js` has been deleted. BibTeX text saved earlier stays in `session.json` and the change journal; nothing reads or shows it. The sections below describing those features are kept as history.
+
+## BibTeX and citation copy (2.3.0, removed)
 Each entry has a BibTeX box: in the capture panel (current entry), in the viewer (under Notes) and in Paper City (click a resident). Paste or edit an entry anywhere; it syncs to the other two.
 Below the box, the citation is built as  Last, F.M. et al., (year). PMID: n  (e.g. Lu, Y. et al., (2016). PMID: 62524; "et al." only when there is more than one author). Click Copy citation to put it on the clipboard.
 - Author: the first author's last name, then first and middle initials. Handles "Last, First Middle" and "First Middle Last", particles (van der), hyphenated first names (Jean-Paul → JP) and LaTeX accents ({\"u} → ü).
@@ -123,7 +126,7 @@ Click **New blank entry** in the panel's top bar to add an empty entry and fill 
 ## Capture weblink (2.5.3)
 Next to the Weblink box, **Capture weblink** puts the address of the page you are viewing into the current entry. If the active tab is Overleaf, it uses the web page you visited most recently instead, so you can look at a paper, come back to Overleaf and capture its link.
 
-## Capture BibTeX + keyword autofill (2.6.0)
+## Capture BibTeX + keyword autofill (2.6.0, removed)
 Above the BibTeX box, **Capture BibTeX** reads the paper open in a tab (the active tab, or the web page you visited last if you are on Overleaf). It finds the paper's DOI (page metadata, the link, the PDF, or a Crossref title search), gets the BibTeX from doi.org, adds the PMID from PubMed, and fills the entry's BibTeX box. The first time, Chrome asks to allow the paper's site, doi.org, Crossref and PubMed.
 - Overleaf entry with a keyword: the BibTeX key is set to that keyword, so \cite{keyword} matches.
 - Blank entry without a keyword: the keyword is filled in as author + year + first title word (e.g. bonnell2019structure), and the BibTeX uses that key.

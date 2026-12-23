@@ -213,13 +213,13 @@ async function openCard(p){
  selected=p.id;const r=p.row,t=towns.find(t=>t.id===p.town);
  $('card-name').textContent=nameOf(r);
  $('card-meta').textContent=[r.year,r.title&&r.title!==r.keyword?r.title:'','Lives in '+(t?.name||'?')+' ('+SHIFTS[shiftOf(t)].name+')',p.chat?chatLabel(p):p.act?ACT_LABEL[p.act]:'',stayLabel(p),petLabel(p)].filter(Boolean).join(' · ');
- flushNotes();$('card-text').textContent=r.sentence||'';drawCardBib(p);const ta=$('card-notes');ta.value=r.notes||'';ta.dataset.id=p.id;ta.disabled=readOnly||!sync;$('card-notes-status').textContent=ta.disabled?'Open your library folder to edit notes.':nameOf(r)+' says each line when it talks.';renderCardFriends(p);
+ flushNotes();$('card-text').textContent=r.sentence||'';const ta=$('card-notes');ta.value=r.notes||'';ta.dataset.id=p.id;ta.disabled=readOnly||!sync;$('card-notes-status').textContent=ta.disabled?'Open your library folder to edit notes.':nameOf(r)+' says each line when it talks.';renderCardFriends(p);
  const a=$('card-link');a.hidden=!/^https?:\/\//i.test(r.link||'');a.href=a.hidden?'#':r.link;
  const img=$('card-img');img.hidden=true;if(cardURL){URL.revokeObjectURL(cardURL);cardURL=null;}
  $('card').hidden=false;
  if(dir&&/^images\/[a-zA-Z0-9_-]+\.(png|jpg|webp)$/.test(r.screenshot||'')){try{const f=await (await (await dir.getDirectoryHandle('images')).getFileHandle(r.screenshot.split('/')[1])).getFile();if(selected!==p.id)return;cardURL=URL.createObjectURL(f);img.src=cardURL;img.hidden=false;}catch{}}
 }
-function closeCard(){flushNotes();flushBib();selected=null;$('card').hidden=true;if(cardURL){URL.revokeObjectURL(cardURL);cardURL=null;}}
+function closeCard(){flushNotes();selected=null;$('card').hidden=true;if(cardURL){URL.revokeObjectURL(cardURL);cardURL=null;}}
 $('card-close').onclick=closeCard;
 // Notes = this paper's sentence bank. Same field as Notes in your viewer, synced through the library.
 let notesTimer=0,notesDirty=null;
@@ -227,13 +227,8 @@ function flushNotes(){clearTimeout(notesTimer);const d=notesDirty;notesDirty=nul
  editLibrary(next=>{const row=next.rows.find(x=>x.id===d.id);if(!row||(row.notes||'')===d.value)return false;row.notes=d.value;},'Notes saved. They show in your viewer too.');}
 $('card-notes').oninput=e=>{const ta=e.target;notesDirty={id:ta.dataset.id,value:ta.value};$('card-notes-status').textContent='Saving…';clearTimeout(notesTimer);notesTimer=setTimeout(()=>{flushNotes();$('card-notes-status').textContent='Saved · shared with your viewer';},900);};
 $('card-notes').onblur=flushNotes;
-// BibTeX = same field as in the viewer and the capture panel
-let bibTimer=0,bibDirty=null,bibBox=null;
-function flushBib(){clearTimeout(bibTimer);const d=bibDirty;bibDirty=null;if(!d)return;
- editLibrary(next=>{const row=next.rows.find(x=>x.id===d.id);if(!row||(row.bibtex||'')===d.value)return false;row.bibtex=d.value;},'BibTeX saved. It shows in your viewer and capture panel too.');}
-function drawCardBib(p){flushBib();const row={...p.row};bibBox=Bib.field(row,{disabled:readOnly||!sync,tell,onEdit:v=>{bibDirty={id:p.id,value:v};clearTimeout(bibTimer);bibTimer=setTimeout(flushBib,900);}});bibBox.dataset.id=p.id;bibBox.querySelector('textarea').addEventListener('blur',flushBib);$('card-bib').replaceChildren(bibBox);}
+// The BibTeX field was removed from the library (December 2026).
 function syncCardNotes(){
- if(bibBox&&selected===bibBox.dataset.id&&!bibDirty){const q=people.get(selected);if(q)bibBox.refresh(q.row.bibtex);} // show edits made in the viewer while the card is open
  const ta=$('card-notes');if(!selected||$('card').hidden||notesDirty||document.activeElement===ta)return;const p=people.get(selected);if(p&&ta.dataset.id===p.id&&ta.value!==(p.row.notes||''))ta.value=p.row.notes||'';}
 
 // ---------- camera (isometric 3D) ----------

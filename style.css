@@ -69,3 +69,59 @@ button.capture:disabled{animation:none;opacity:.7;cursor:progress}
 .fd-go,.fd-x{padding:0 7px;border-color:transparent;background:none;font-size:18px;line-height:1.4}
 .fd-go{color:#5ef2ff}
 .fd-x{color:#ff6b8b}
+
+.drop-zone{margin:8px 0;padding:12px;border:2px dashed #2b3170;border-radius:9px;text-align:center;font-size:13px;color:#9aa3c7;cursor:pointer;overflow-wrap:anywhere}
+.drop-zone:hover,.drop-zone:focus-visible{border-color:#5ef2ff;color:#dfe6ff}
+.drop-zone.over{border-style:solid;border-color:#5ef2ff;color:#dfe6ff;background:#5ef2ff14}
+.drop-zone.filed{border-style:solid;border-color:#5ef2ff;color:#5ef2ff}
+
+.fd-pdf{padding:4px 6px;font-size:12px;white-space:nowrap;text-align:center;color:#9aa3c7;border:1px solid #2b3170;border-radius:7px;background:none}
+.fd-pdf.on{color:#07071a;background:#5ef2ff;border-color:#5ef2ff;font-weight:600}
+#editor.flash{outline:2px solid #5ef2ff;outline-offset:4px;border-radius:8px;transition:outline-color .6s}
+
+/* Read / unread in the viewer, matching the panel's captured-entries list */
+.rd{padding:4px 9px;font-size:13px;color:#9aa3c7;border:1px solid #2b3170;border-radius:7px;background:none}
+.rd.on{color:#5ef2ff;border-color:#5ef2ff}
+.print-text{display:none;white-space:pre-wrap;overflow-wrap:anywhere}
+
+/* Save PDF: the browser's print dialog, with the controls left out */
+@media print{
+ :root{color-scheme:light}
+ body,body.viewer{background:#fff;color:#000;padding:0;max-width:none}
+ .bar,details,#empty,#conflicts,#find-results,#search,label[for=search],#prev,#next,#count,
+ .drag,.print-hide,#rows button,#rows input[type=file],.small,.status{display:none!important}
+ .print-text{display:block}
+ h1{color:#000;margin:0 0 12px}
+ p{color:#333}
+ .table-wrap{overflow:visible}
+ table{width:100%;background:#fff;border-collapse:collapse}
+ th{background:#eee;color:#000;border-bottom:1px solid #999}
+ td{border-bottom:1px solid #ccc;color:#000;vertical-align:top}
+ tr,figure,.image-cell{break-inside:avoid;page-break-inside:avoid}
+ .heading td{background:#eee;color:#000;font-weight:700}
+ a{color:#000;text-decoration:underline}
+ .image-cell img,#rows img{max-height:none;width:100%;border:1px solid #ccc}
+ @page{margin:14mm}
+}
+
+/* Other mentions of the same paper */
+.mentions{margin:12px 0}
+.mn-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px}
+.mn-head label{margin:0}
+.mention{background:#0e1033;border:1px solid #2b3170;border-radius:9px;padding:10px;margin:0 0 10px}
+.mention.over{border-color:#5ef2ff;background:#5ef2ff14}
+.mention .mn-head strong{color:#5ef2ff;font-size:14px}
+.mn-text{min-height:70px;margin-bottom:6px}
+.mn-shots{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.mn-shot{margin:0;position:relative;width:100%}
+.mn-shot img{display:block;width:100%;border:1px solid #2b3170;border-radius:6px;background:#fff;cursor:zoom-in}
+.mn-shot .shot-btn{position:absolute;top:6px;right:6px;background:#07071add}
+
+.page-shot{margin:8px 0}
+.page-shot img{display:block;width:100%;border:1px solid #2b3170;border-radius:6px;background:#fff;cursor:zoom-in}
+.shot-move{width:auto;padding:2px 6px;font-size:12px;border:1px solid #2b3170;border-radius:6px;background:#11143a;color:#5ef2ff}
+
+.mention.primary{background:#0e1033;margin-top:4px}
+.mention .mn-head .small{color:#9aa3c7}
+#sentence-label{color:#5ef2ff;font-size:14px}
+#preview:not([hidden])+.row{margin-top:8px}

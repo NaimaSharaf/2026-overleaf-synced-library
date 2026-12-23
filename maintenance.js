@@ -17,7 +17,7 @@
  }
 
  const referenced=()=>new Set([
-  ...(data?.rows||[]).flatMap(row=>Library.shots(row)),
+  ...(data?.rows||[]).flatMap(row=>Library.allShots(row)),
   ...(data?.datapoints||[]).flatMap(item=>globalThis.DataPoints?.shots(item)||[])
  ].filter(Boolean));
 

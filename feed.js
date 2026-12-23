@@ -64,6 +64,8 @@ globalThis.Feed=(()=>{
   const when=document.createElement('span');when.className='fd-date';
   when.textContent=(row.link?' · ':'')+dateStr(row.added);meta.append(when);
   if(paths.length>1){const n=document.createElement('span');n.className='fd-date';n.textContent=' · '+paths.length+' screenshots';meta.append(n);}
+  const mentions=Library.mentions(row).length;
+  if(mentions){const n=document.createElement('span');n.className='fd-date';n.textContent=' · cited '+(mentions+1)+' times';meta.append(n);}
 
   // Note: type straight into it, saved on the entry like the Notes box above.
   const note=document.createElement('div');note.className='fd-note';note.dataset.ph='Add a note…';
@@ -90,15 +92,19 @@ globalThis.Feed=(()=>{
   };
   acts.append(open,del);
 
-  const left=document.createElement('div');left.className='fd-left';left.append(shot,readBtn);
+  // PDF: save the paper into the library's PDF folder, or open the one already filed.
+  const pdfBtn=document.createElement('button');
+  pdfBtn.type='button';pdfBtn.className='fd-pdf'+(row.pdf?' on':'');
+  pdfBtn.textContent=row.pdf?'✓ PDF':'PDF';
+  pdfBtn.title=row.pdf?'Open '+row.pdf:'Save this paper\u2019s PDF into the library folder';
+  pdfBtn.onclick=e=>{e.stopPropagation();row.pdf?globalThis.PaperPDF.open(row):globalThis.PaperPDF.save(row);};
+
+  const left=document.createElement('div');left.className='fd-left';left.append(shot,readBtn,pdfBtn);
   el.append(left,body,acts);
   el.onclick=()=>select(row);
   return el;
  }
- function select(row){
-  commit();current=row.id;draw();
-  $('editor').scrollIntoView({behavior:'smooth',block:'start'});
- }
+ function select(row){globalThis.selectEntry(row.id);}
 
  function draw(){
   const list=$('feed');if(!list)return;

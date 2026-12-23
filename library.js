@@ -33,6 +33,13 @@ globalThis.Library=(()=>{
  // Several screenshots per entry: row.screenshots holds them all in order; row.screenshot mirrors the first
  // so Paper City and older copies of the viewer keep working.
  function shots(row){const list=Array.isArray(row?.screenshots)?row.screenshots.filter(Boolean):[];if(row?.screenshot&&!list.includes(row.screenshot))list.unshift(row.screenshot);return list;}
+ // The same paper is often cited in several places. Each extra citation is a "mention":
+ // its own sentence and screenshots, kept on the entry so one paper stays one entry with
+ // one PDF, one weblink and one set of notes.
+ function mentions(row){return Array.isArray(row?.mentions)?row.mentions:[];}
+ function newMention(sentence=''){return {id:uuid(),sentence,screenshots:[],added:Date.now()};}
+ // Every screenshot an entry owns, its mentions included — what the cleanup must keep.
+ function allShots(row){return [...shots(row),...mentions(row).flatMap(m=>shots(m))];}
  function setShots(row,list){list=[...new Set(list.filter(Boolean))];row.screenshot=list[0]||'';if(list.length>1)row.screenshots=list;else delete row.screenshots;}
  async function read(dir){try{const file=await (await dir.getFileHandle('session.json')).getFile();return validate(JSON.parse(await file.text()));}catch(e){if(e.name==='NotFoundError')return null;throw e;}}
  async function write(dir,name,content){const handle=await dir.getFileHandle(name,{create:true});const stream=await handle.createWritable();try{await stream.write(content);await stream.close();}catch(e){await stream.abort().catch(()=>{});throw e;}}
@@ -91,5 +98,5 @@ globalThis.Library=(()=>{
   img.onclick=e=>{e.stopPropagation();box.classList.toggle('actual',img.classList.toggle('actual'));};
   box.onclick=done;box.append(img,prev,next,close,cap);document.body.append(box);document.addEventListener('keydown',key,true);show(i);box.focus();
  }
- return {uuid,empty,validate,read,write,save,image,picture,migrate,shots,setShots,enlarge};
+ return {uuid,empty,validate,read,write,save,image,picture,migrate,shots,setShots,allShots,mentions,newMention,enlarge};
 })();

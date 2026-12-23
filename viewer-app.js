@@ -1,4 +1,4 @@
-const $=id=>document.getElementById(id);let dir=null,data=null,dirty=false,busy=false,foregroundBusy=false,actionWaiting=false,page=0,dragged=null,sync=null,syncTimer=null,editGeneration=0;const pending=new Map(),urls=new Set(),pageSize=30;
+const $=id=>document.getElementById(id);let dir=null,data=null,dirty=false,busy=false,foregroundBusy=false,actionWaiting=false,page=0,dragged=null,sync=null,syncTimer=null,editGeneration=0;const pending=new Map(),urls=new Set();let pageSize=30;
 const tell=text=>$('status').textContent=text;
 function release(){for(const url of urls)URL.revokeObjectURL(url);urls.clear();}
 function edited(){editGeneration++;dirty=true;tell('Saving shortly…');clearTimeout(syncTimer);syncTimer=setTimeout(tick,900);}
@@ -16,8 +16,42 @@ function control(fn,waitForSync=false){return async()=>{
  if(waitForSync&&sync?.conflicts.length){tell('Resolve the conflicting entries before capturing.');return;}
  busy=true;foregroundBusy=true;document.querySelectorAll('button,input,textarea,select').forEach(el=>el.disabled=true);try{await fn();if(dirty&&sync)await flush();}catch(e){tell(e.name==='AbortError'?'Cancelled.':e.message);}finally{busy=false;foregroundBusy=false;render();}};}
 function move(id,target,after){const index=data.rows.findIndex(r=>r.id===id);if(index<0||id===target)return;const [row]=data.rows.splice(index,1);const to=data.rows.findIndex(r=>r.id===target);data.rows.splice(to+(after?1:0),0,row);edited();render();}
+
+// Save PDF: show every row and open every screenshot, then hand the page to the browser's
+// print dialog, where "Save as PDF" writes the whole library to a file.
+async function savePDF(){
+ if(!data){tell('Open a library folder first.');return;}
+ const keepSize=pageSize,keepPage=page,keepQuery=$('search').value;
+ try{
+  tell('Preparing the PDF…');
+  pageSize=Math.max(1,data.rows.length);page=0;render();
+  const toOpen=[...document.querySelectorAll('#rows button')].filter(b=>/^Show /.test(b.textContent));
+  for(const button of toOpen)button.click();
+  // Give the screenshots time to be read from disk and painted.
+  for(let waited=0;waited<8000;waited+=200){
+   await new Promise(resolve=>setTimeout(resolve,200));
+   const images=[...document.querySelectorAll('#rows img')];
+   if(images.length>=toOpen.length&&images.every(i=>i.complete))break;
+  }
+  // Text boxes print as empty scroll areas, so swap in plain text for the print run; the
+  // library is re-rendered from the data afterwards, so nothing here is kept.
+  for(const box of document.querySelectorAll('#rows textarea,#rows input')){
+   if(box.type==='file'||!box.value)continue;
+   const text=document.createElement('div');text.className='print-text';text.textContent=box.value;
+   box.after(text);box.classList.add('print-hide');
+  }
+  document.body.classList.add('printing');
+  window.print();
+ }catch(error){tell('Could not prepare the PDF: '+error.message);}
+ finally{
+  document.body.classList.remove('printing');
+  pageSize=keepSize;page=keepPage;$('search').value=keepQuery;render();
+  tell('Back to the library.');
+ }
+}
 function render(){
- const web=!!data?.project.startsWith('websurfing:');$('context-heading').textContent=web?'Screenshot':'Sentence / enlarged screenshot';
+ const web=false;   // Websurfing mode was removed from the extension; libraries are Overleaf ones.
+ $('context-heading').textContent='Sentence / enlarged screenshot';
  release();$('rows').replaceChildren();$('title').textContent=data?.name||'Your evidence library';$('search').disabled=!data;
  $('save').disabled=!dir||!data;$('section').disabled=!dir||!data;$('reload').disabled=!dir;
  $('folder').disabled=$('json').disabled=false;
@@ -35,13 +69,26 @@ function render(){
    tr.className='heading';const td=document.createElement('td');td.colSpan=4;const title=document.createElement('input');title.value=row.title;title.setAttribute('aria-label','Section heading');title.disabled=!dir;title.oninput=()=>{row.title=title.value;edited();};td.append(title,tools);tr.append(td);
   }else{
    const cells=Array.from({length:4},()=>tr.appendChild(document.createElement('td')));
-   const keyword=document.createElement('button');keyword.textContent=row.keyword;keyword.title='Copy keyword';keyword.onclick=async()=>{try{await navigator.clipboard.writeText(row.keyword);tell('Keyword copied.');}catch{tell('Clipboard unavailable. Select and copy the keyword manually.');}};cells[0].append(keyword,tools);if(!web&&!row.keyword){keyword.remove();const key=document.createElement('input');key.placeholder='No citation yet: type its key';key.setAttribute('aria-label','Citation key');key.disabled=!dir;key.onchange=()=>{const v=key.value.trim().replace(/^\\[A-Za-z]*cite[A-Za-z]*\*?(?:\s*\[[^\]]*\])*\s*\{([^{}]+)\}$/,'$1').replace(/^\{([^{}]+)\}$/,'$1').trim();if(!v)return;if(v.length>150||/[\s,{}\\]/.test(v)){tell('Type one citation key, without spaces, commas or braces.');return;}row.keyword=v;edited();};cells[0].prepend(key);}if(web&&dir){const title=document.createElement('input');title.value=row.keyword;title.setAttribute('aria-label','Entry title');title.oninput=()=>{row.keyword=title.value.trim()||'Untitled entry';keyword.textContent=row.keyword;edited();};cells[0].prepend(title);keyword.remove();}if(web){const label=document.createElement('label');label.textContent='Year';const year=document.createElement('input');year.value=row.year||'';year.inputMode='numeric';year.maxLength=4;year.placeholder='e.g. 2026';year.disabled=!dir;year.oninput=()=>{row.year=year.value.trim();edited();};label.append(year);cells[0].append(label);}
+   const keyword=document.createElement('button');keyword.textContent=row.keyword;keyword.title='Copy keyword';keyword.onclick=async()=>{try{await navigator.clipboard.writeText(row.keyword);tell('Keyword copied.');}catch{tell('Clipboard unavailable. Select and copy the keyword manually.');}};cells[0].append(keyword,tools);
+   const readBtn=document.createElement('button');readBtn.className='rd'+(row.read?' on':'');readBtn.textContent=row.read?'✓ Read':'○ Unread';readBtn.title='Mark this entry read or unread';readBtn.disabled=!dir;readBtn.onclick=()=>{row.read=!row.read;edited();render();};cells[0].append(readBtn);if(!web&&!row.keyword){keyword.remove();const key=document.createElement('input');key.placeholder='No citation yet: type its key';key.setAttribute('aria-label','Citation key');key.disabled=!dir;key.onchange=()=>{const v=key.value.trim().replace(/^\\[A-Za-z]*cite[A-Za-z]*\*?(?:\s*\[[^\]]*\])*\s*\{([^{}]+)\}$/,'$1').replace(/^\{([^{}]+)\}$/,'$1').trim();if(!v)return;if(v.length>150||/[\s,{}\\]/.test(v)){tell('Type one citation key, without spaces, commas or braces.');return;}row.keyword=v;edited();};cells[0].prepend(key);}if(web&&dir){const title=document.createElement('input');title.value=row.keyword;title.setAttribute('aria-label','Entry title');title.oninput=()=>{row.keyword=title.value.trim()||'Untitled entry';keyword.textContent=row.keyword;edited();};cells[0].prepend(title);keyword.remove();}if(web){const label=document.createElement('label');label.textContent='Year';const year=document.createElement('input');year.value=row.year||'';year.inputMode='numeric';year.maxLength=4;year.placeholder='e.g. 2026';year.disabled=!dir;year.oninput=()=>{row.year=year.value.trim();edited();};label.append(year);cells[0].append(label);}
    const sentence=document.createElement('textarea');sentence.value=row.sentence;sentence.setAttribute('aria-label','Sentence for '+row.keyword);sentence.disabled=!dir;sentence.oninput=()=>{row.sentence=sentence.value;edited();};sentence.hidden=web;cells[1].append(sentence);
    const link=document.createElement('input');link.type='url';link.value=row.link;link.disabled=!dir;link.setAttribute('aria-label','Weblink for '+row.keyword);link.oninput=()=>{row.link=link.value.trim();edited();};cells[2].append(link);
    if(/^https?:\/\//i.test(row.link)){const a=document.createElement('a');a.href=row.link;a.target='_blank';a.rel='noopener noreferrer';a.textContent='Open link ↗';cells[2].append(a);}
    const actions=document.createElement('div');actions.className='row';
    for(const [label,type] of [['Refresh sentence','refresh'],['Find instances','find']]){const b=document.createElement('button');b.textContent=label;b.disabled=!sync;b.onclick=control(()=>sendRequest(type,row.id));actions.append(b);}actions.hidden=web;cells[1].append(actions);
-   const notesLabel=document.createElement('label');notesLabel.textContent='Notes';const notes=document.createElement('textarea');notes.value=row.notes||'';notes.placeholder='Add your notes…';notes.setAttribute('aria-label','Notes for '+row.keyword);notes.disabled=!dir;notes.oninput=()=>{row.notes=notes.value;edited();};notesLabel.append(notes);cells[1].append(notesLabel);cells[1].append(Bib.field(row,{disabled:!dir,onEdit:()=>edited(),tell}));
+   const notesLabel=document.createElement('label');notesLabel.textContent='Notes';const notes=document.createElement('textarea');notes.value=row.notes||'';notes.placeholder='Add your notes…';notes.setAttribute('aria-label','Notes for '+row.keyword);notes.disabled=!dir;notes.oninput=()=>{row.notes=notes.value;edited();};notesLabel.append(notes);
+   // Other places this paper is cited, captured in the panel: sentence and screenshot count.
+   for(const [i,mention] of (Library.mentions?.(row)||[]).entries()){
+    const label=document.createElement('label');label.textContent='Mention '+(i+2);
+    const text=document.createElement('textarea');text.value=mention.sentence||'';text.disabled=!dir;
+    text.setAttribute('aria-label','Sentence for mention '+(i+2)+' of '+row.keyword);
+    text.oninput=()=>{mention.sentence=text.value;edited();};
+    label.append(text);
+    const count=Library.shots(mention).length;
+    if(count){const note=document.createElement('p');note.className='small';note.textContent=count+' screenshot'+(count===1?'':'s')+' with this mention (see the capture panel).';label.append(note);}
+    cells[1].append(label);
+   }
+   cells[1].append(notesLabel);
    if(dir){
     const upload=document.createElement('input');upload.type='file';upload.multiple=true;upload.accept='image/png,image/jpeg,image/webp';upload.title='Add one or more screenshots';upload.setAttribute('aria-label','Add screenshots for '+row.keyword);upload.onchange=control(async()=>{for(const file of upload.files)await attachImage(row,file);});cells[3].append(upload);
     const paste=document.createElement('button');paste.textContent=Library.shots(row).length?'Paste another screenshot':'Paste screenshot';paste.onclick=control(async()=>{for(const item of await navigator.clipboard.read()){const type=item.types.find(t=>['image/png','image/jpeg','image/webp'].includes(t));if(type){await attachImage(row,await item.getType(type));return;}}throw Error('No image in the clipboard.');});
@@ -86,6 +133,7 @@ $('folder').onclick=control(async()=>{if(!canDiscard())return;const chosen=await
 $('json').onchange=control(async()=>{if(!canDiscard())return;const file=$('json').files[0];if(!file)return;const loaded=Library.validate(JSON.parse(await file.text()));dir=null;sync=null;data=loaded;dirty=false;page=0;tell('Read-only view. Use Open library folder to edit. Screenshot paths are relative to viewer.html.');});
 $('reload').onclick=control(async()=>{if(!canDiscard())return;applyResult(await sync.read());tell('Loaded saved data.');});
 $('save').onclick=control(async()=>{await flush();tell('Folder is up to date.');});
+$('pdf').onclick=savePDF;
 $('section').onclick=()=>{const title=prompt('Section heading');if(title?.trim()){data.rows.push({id:Library.uuid(),kind:'section',title:title.trim()});edited();page=Math.floor((data.rows.length-1)/pageSize);render();}};
 $('search').oninput=()=>{page=0;render();};$('prev').onclick=()=>{page--;render();};$('next').onclick=()=>{page++;render();};
 window.addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.returnValue='';}});render();
