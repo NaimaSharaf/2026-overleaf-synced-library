@@ -31,7 +31,7 @@ async function openImage(){
    for(const [text,title,act] of [['Top','Move to the front and use it as this entry\u2019s thumbnail',()=>topShot(i)],['↑','Move earlier',()=>moveShot(i,-1)],['↓','Move later',()=>moveShot(i,1)],['✕','Remove this screenshot',()=>removeShot(i)]]){
     if((text==='Top'&&i===0)||(text==='↑'&&i===0)||(text==='↓'&&i===paths.length-1))continue;
     const b=document.createElement('button');b.type='button';b.className='shot-btn';b.textContent=text;b.title=title;b.setAttribute('aria-label',title+' ('+(i+1)+')');b.onclick=act;bar.append(b);}
-   const mover=globalThis.shotMover(path,row);if(mover)bar.append(mover);
+   const mover=globalThis.shotMover(path,'main');if(mover)bar.append(mover);
    figure.append(bar);return figure;});
   $('preview').replaceChildren(...figures);$('preview').hidden=false;
  }catch(error){if(generation===previewGeneration)tell('Screenshots could not be loaded: '+error.message);}
@@ -82,7 +82,7 @@ async function drawPageShot(){
   Library.setShots(row,Library.shots(row).filter(p=>p!==path));pending.delete(path);delete row.pageShot;
   draw();setDirty();tell('Page screenshot removed.');
  };
- const mover=globalThis.shotMover(path,row);
+ const mover=globalThis.shotMover(path,'main');
  if(mover){mover.title='Move this screenshot under a sentence instead';bar.append(mover);}
  bar.append(drop);
  try{
@@ -97,19 +97,73 @@ async function drawPageShot(){
  }
  figure.append(bar);box.append(figure);
 }
-// Refresh the sentence of one mention: the citation key is looked up in the open Overleaf
-// file and the occurrence at this mention's position is used, so Mention 2 takes the second
-// place the key appears, Mention 3 the third, and so on.
-globalThis.refreshMentionSentence=async function(mention,index){
+// Add mention: take the next place this citation key appears in the open Overleaf file —
+// the first occurrence whose sentence is not already Mention 1 or one of the later mentions.
+globalThis.addNextMention=async function(){
  const row=currentRow();if(!row)return;
+ const number=Library.mentions(row).length+2;
+ let sentence='',where='';
+ try{
+  needKey(row);
+  tell('Looking for the next use of '+row.keyword+'…');
+  const found=(await editor('findInstances',row.keyword)).matches||[];
+  const used=[row.sentence,...Library.mentions(row).map(m=>m.sentence)];
+  const match=found.find(m=>m.sentence&&!used.some(text=>sameSentence(text,m.sentence)));
+  if(match){sentence=match.sentence;where=' from line '+match.line+'.';}
+  else where=found.length?': every use of '+row.keyword+' in the open file is already here, so it is empty.'
+                         :': '+row.keyword+' is not in the open file, so it is empty.';
+ }catch(error){where=': '+error.message;}
+ globalThis.Undo?.mark('mention');
+ row.mentions=[...Library.mentions(row),Library.newMention(sentence)];
+ draw();setDirty();
+ tell('Mention '+number+' added'+where);
+};
+// The whole library is replaced by each save/reload, so a mention object held by the UI goes
+// stale within seconds. Everything that edits a mention looks it up again by id first.
+globalThis.mentionTarget=function(id){
+ const row=currentRow();if(!row)return null;
+ if(!id||id==='main')return row;
+ return Library.mentions(row).find(m=>m.id===id)||null;
+};
+// Paste a screenshot into one mention (or the entry). Reading the clipboard can be refused
+// — the panel may not have focus, or Chrome may not grant clipboardRead — so the keyboard
+// paste below is always available as well.
+globalThis.pasteScreenshotInto=async function(target,options={}){
+ try{
+  const allowed=await chrome.permissions.request({permissions:['clipboardRead']}).catch(()=>false);
+  if(!allowed)throw Error('Chrome did not allow reading the clipboard — press ⌘V / Ctrl+V now instead.');
+  let items=[];
+  try{items=await navigator.clipboard.read();}
+  catch{throw Error('Chrome would not read the clipboard just now — press ⌘V / Ctrl+V instead.');}
+  for(const item of items){
+   const type=item.types.find(t=>['image/png','image/jpeg','image/webp'].includes(t));
+   if(type){globalThis.Undo?.mark('screenshot');await attach(await item.getType(type),target);return true;}
+  }
+  throw Error('No screenshot in the clipboard. Take one, then press ⌘V / Ctrl+V here.');
+ }catch(error){if(!options.quiet)tell(error.message);return false;}
+};
+// Refresh the sentence of one mention. It works on that mention alone: the citation key is
+// looked up in the open Overleaf file and the occurrence that matches this mention's own text
+// is used (so edits in the document flow into the right card). A mention with no sentence yet
+// takes the first occurrence that no other mention already holds.
+globalThis.refreshMentionSentence=async function(mentionId,index){
+ const row=currentRow();if(!row)return;
+ const mention=globalThis.mentionTarget(mentionId);if(!mention){tell('That mention is no longer in the library.');return;}
  try{
   needKey(row);
   tell('Looking for '+row.keyword+' in the open file…');
-  const result=await editor('findInstances',row.keyword);
-  const found=result.matches||[];
-  const match=found[index+1];
-  if(!found.length)throw Error('Keyword not found in the open source file.');
-  if(!match)throw Error(row.keyword+' appears '+found.length+' time'+(found.length===1?'':'s')+' in the open file, so there is no '+(index+2)+(index+2===2?'nd':index+2===3?'rd':'th')+' one to refresh.');
+  const found=(await editor('findInstances',row.keyword)).matches||[];
+  if(!found.length)throw Error(row.keyword+' is not in the open source file.');
+  const key=text=>String(text||'').replace(/\s+/g,' ').trim().toLowerCase();
+  const mine=key(mention.sentence);
+  const others=[row.sentence,...Library.mentions(row).filter(m=>m.id!==mention.id).map(m=>m.sentence)].map(key);
+  const free=found.filter(m=>!others.includes(key(m.sentence)));
+  // the same sentence, then one that starts the same way (it was edited), then the first spare
+  const match=free.find(m=>key(m.sentence)===mine)
+   ||(mine?free.find(m=>key(m.sentence).startsWith(mine.slice(0,40))||mine.startsWith(key(m.sentence).slice(0,40))):null)
+   ||free[0];
+  if(!match)throw Error('Every use of '+row.keyword+' in the open file is already in another mention.');
+  if(key(match.sentence)===mine){tell('Mention '+(index+2)+' already matches line '+match.line+'.');return;}
   globalThis.Undo?.mark('typing');
   mention.sentence=match.sentence;
   draw();setDirty();
@@ -121,25 +175,27 @@ function shotTargets(row){
  return [{id:'main',label:'Sentence',item:row},
   ...Library.mentions(row).map((m,i)=>({id:m.id,label:'Mention '+(i+2),item:m}))];
 }
-globalThis.moveShotTo=function(path,fromItem,toId){
+globalThis.moveShotTo=function(path,fromId,toId){
  const row=currentRow();if(!row)return;
- const to=shotTargets(row).find(t=>t.id===toId);if(!to||to.item===fromItem)return;
+ const from=globalThis.mentionTarget(fromId);if(!from)return;
+ const to=shotTargets(row).find(t=>t.id===toId);if(!to||to.item===from)return;
  globalThis.Undo?.mark('screenshot move');
- Library.setShots(fromItem,Library.shots(fromItem).filter(p=>p!==path));
+ Library.setShots(from,Library.shots(from).filter(p=>p!==path));
  Library.setShots(to.item,[...Library.shots(to.item),path]);
  if(row.pageShot===path&&to.item!==row)delete row.pageShot;   // a page shot belongs to the weblink
  draw();setDirty();tell('Screenshot moved to '+to.label.toLowerCase()+'.');
 };
 // A small "Move to…" picker for one screenshot; nothing is shown when there is nowhere to move it.
-globalThis.shotMover=function(path,fromItem){
+globalThis.shotMover=function(path,fromId){
  const row=currentRow();if(!row)return null;
- const targets=shotTargets(row).filter(t=>t.item!==fromItem);
+ const from=globalThis.mentionTarget(fromId);
+ const targets=shotTargets(row).filter(t=>t.item!==from);
  if(!targets.length)return null;
  const select=document.createElement('select');select.className='shot-move';
  select.title='Move this screenshot to another sentence';
  select.append(new Option('Move to…',''));
  for(const t of targets)select.append(new Option(t.label,t.id));
- select.onchange=()=>{const to=select.value;select.value='';if(to)globalThis.moveShotTo(path,fromItem,to);};
+ select.onchange=()=>{const to=select.value;select.value='';if(to)globalThis.moveShotTo(path,fromId,to);};
  select.onclick=e=>e.stopPropagation();
  return select;
 };
@@ -188,7 +244,7 @@ function run(fn,waitForSync=false){return async()=>{
   if(busy){tell('Saving is taking longer than expected. Try again when it finishes.');return;}
  }
  if(waitForSync&&sync?.conflicts.length){tell('Resolve the conflicting entries first.');return;}
- busy=true;foregroundBusy=true;document.querySelectorAll('button,input,select,textarea').forEach(el=>el.disabled=true);try{await fn();if(dirty&&sync)await flush();}catch(e){tell(e.name==='AbortError'?'Cancelled.':e.message);}finally{busy=false;foregroundBusy=false;document.querySelectorAll('button,input,select,textarea').forEach(el=>el.disabled=false);const row=currentRow();$('remove').disabled=!row?.screenshot;lockConflicts();}};}
+ busy=true;foregroundBusy=true;document.querySelectorAll('button,input,select,textarea').forEach(el=>el.disabled=true);const guard=setTimeout(()=>{if(!foregroundBusy)return;busy=false;foregroundBusy=false;document.querySelectorAll('button,input,select,textarea').forEach(el=>{el.disabled=false;});lockConflicts();tell('That action did not finish, so the panel has been unlocked. Try it again.');},60000);try{await fn();if(dirty&&sync)await flush();}catch(e){tell(e.name==='AbortError'?'Cancelled.':e.message);}finally{clearTimeout(guard);busy=false;foregroundBusy=false;document.querySelectorAll('button,input,select,textarea').forEach(el=>el.disabled=false);const row=currentRow();$('remove').disabled=!row?.screenshot;lockConflicts();}};}
 async function connect(handle){
  const loaded=await Library.read(handle);let next=loaded;
  if(!next){const info=await active(true);next=Library.empty(info.project,info.name);}
@@ -212,6 +268,10 @@ for(const id of ['sentence','link','notes'])$(id).addEventListener('focus',()=>g
 const captureSelection=run(async()=>{if(!dir)throw Error('Choose a library folder first.');commit();globalThis.Undo?.mark('capture');const found=await editor('captureSelection');const copied=await copyText(found.keyword);let row=data.rows.find(r=>r.kind!=='section'&&r.keyword.toLowerCase()===found.keyword.toLowerCase());
  let added='';
  if(!row){row={id:Library.uuid(),keyword:found.keyword,sentence:found.sentence||'',link:'',screenshot:'',incomplete:!!found.incomplete,added:Date.now()};data.rows.push(row);dirty=true;}
+ else if(found.sentence&&!row.sentence.trim()){
+  // The entry had no sentence yet (added by hand, or captured without context): fill Mention 1.
+  row.sentence=found.sentence;row.incomplete=false;dirty=true;added=' Sentence filled in.';
+ }
  else if(found.sentence&&!sameSentence(found.sentence,row.sentence)&&!Library.mentions(row).some(m=>sameSentence(found.sentence,m.sentence))){
   // The same paper cited somewhere else: keep it as another mention of this entry, with its
   // own sentence and screenshots, so there is still one entry, one PDF and one weblink.
@@ -295,8 +355,8 @@ chrome.storage.local.get(['pendingFindSelection','pendingCaptureSelection'],got=
 });
 
 // Each new screenshot is added to the entry; earlier ones are kept.
-async function attach(blob,target){const row=currentRow();const into=target||row;if(!into)throw Error('Capture or select an entry first.');const image=await Library.picture(blob),path='images/'+Library.uuid()+'.png';pending.set(path,image);Library.setShots(into,[...Library.shots(into),path]);draw();setDirty();tell('Screenshot added ('+Library.shots(into).length+(target?' for this mention).':' for this entry).'));return path;}
-$('paste').onclick=run(async()=>{if(!currentRow())throw Error('Select an entry first.');globalThis.Undo?.mark('screenshot');if(!await chrome.permissions.request({permissions:['clipboardRead']}))throw Error('Use ⌘V / Ctrl+V on the Paste screenshot button instead.');for(const item of await navigator.clipboard.read()){const type=item.types.find(t=>['image/png','image/jpeg','image/webp'].includes(t));if(type){await attach(await item.getType(type));return;}}throw Error('No screenshot found in the clipboard.');});
+async function attach(blob,target){const row=currentRow();const into=typeof target==='string'?globalThis.mentionTarget(target):(target||row);if(!into)throw Error('Capture or select an entry first.');const image=await Library.picture(blob),path='images/'+Library.uuid()+'.png';pending.set(path,image);Library.setShots(into,[...Library.shots(into),path]);draw();setDirty();tell('Screenshot added ('+Library.shots(into).length+(into===row?' for this entry).':' for this mention).'));return path;}
+$('paste').onclick=run(async()=>{if(!currentRow())throw Error('Select an entry first.');globalThis.Mentions?.aim(null);globalThis.Undo?.mark('screenshot');if(!await chrome.permissions.request({permissions:['clipboardRead']}))throw Error('Use ⌘V / Ctrl+V on the Paste screenshot button instead.');for(const item of await navigator.clipboard.read()){const type=item.types.find(t=>['image/png','image/jpeg','image/webp'].includes(t));if(type){await attach(await item.getType(type));return;}}throw Error('No screenshot found in the clipboard.');});
 $('paste').addEventListener('paste',event=>{event.preventDefault();const files=Array.from(event.clipboardData.items).filter(i=>i.kind==='file'&&i.type.startsWith('image/')).map(i=>i.getAsFile()).filter(Boolean);if(files.length)run(async()=>{for(const file of files)await attach(file);})();else tell('No image in clipboard.');});
 $('remove').onclick=()=>{const row=currentRow();if(!row)return;const list=Library.shots(row);if(list.length>1&&!confirm('Remove all '+list.length+' screenshots from '+row.keyword+'?'))return;globalThis.Undo?.mark('screenshot removal');for(const path of list)pending.delete(path);delete row.pageShot;Library.setShots(row,[]);draw();setDirty();};
 $('save').onclick=run(async()=>{if(!sync)throw Error('Choose a library folder first.');commit();await flush();tell('Folder is up to date.');});
@@ -307,6 +367,7 @@ window.addEventListener('beforeunload',event=>{if(dirty){event.preventDefault();
 let db;const ready=new Promise(resolve=>{const request=indexedDB.open('overleaf-local-folders',1);request.onupgradeneeded=()=>request.result.createObjectStore('settings');request.onerror=resolve;request.onsuccess=()=>{db=request.result;const get=db.transaction('settings').objectStore('settings').get('lastFolder');get.onsuccess=()=>{remembered=get.result;$('reconnect').hidden=!remembered;resolve();};get.onerror=resolve;};});
 async function remember(handle){await ready;if(!db)return;const tx=db.transaction('settings','readwrite');tx.objectStore('settings').put(handle,'lastFolder');$('reconnect').hidden=false;}
 draw();
+document.addEventListener('pointerdown',e=>{if(e.target.closest?.('.mention.primary'))globalThis.Mentions?.aim(null);},true);
 document.addEventListener('DOMContentLoaded',()=>void shotState());void shotState();
 // Drag a PDF onto the box under the Weblink row to file it with the entry being edited.
 (()=>{
@@ -368,8 +429,13 @@ for(const type of ['pointerdown','keydown'])document.addEventListener(type,e=>{
 },true);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)silentReconnect();});
 
+let wasLocked=false;
 function lockConflicts(){
  const blocked=!!sync?.conflicts.length;
+ if(blocked!==wasLocked){
+  wasLocked=blocked;
+  if(blocked)tell('Editing is locked while two windows disagree about an entry — choose which version to keep at the top of the panel.');
+ }
  document.querySelectorAll('#editor button,#editor input,#editor textarea,#capture,#add-manual,#key-input,#key-set,#keyword-find,#save,#import,#legacy').forEach(el=>{const disabled=blocked||foregroundBusy||(el.id==='remove'&&!currentRow()?.screenshot);if(el.disabled!==disabled)el.disabled=disabled;});
  globalThis.Undo?.refresh();
 }

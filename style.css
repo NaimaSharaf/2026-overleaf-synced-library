@@ -125,3 +125,15 @@ button.capture:disabled{animation:none;opacity:.7;cursor:progress}
 .mention .mn-head .small{color:#9aa3c7}
 #sentence-label{color:#5ef2ff;font-size:14px}
 #preview:not([hidden])+.row{margin-top:8px}
+
+/* Keep typed text readable: Chrome greys out disabled boxes, which made a captured
+   sentence look as though nothing had been captured. */
+input,textarea,select{color:#fff}
+input:disabled,textarea:disabled,select:disabled{color:#fff;-webkit-text-fill-color:#fff;opacity:1}
+.mn-text,#sentence,#notes{color:#fff}
+
+/* Hidden paste target inside each mention card: focusable, but takes no space */
+.mn-catch{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden;outline:none}
+.mention{position:relative}
+
+.wide{display:block;width:100%;margin:8px 0;text-align:center}
