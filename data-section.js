@@ -1,12 +1,12 @@
 'use strict';
 // Data section: points that belong to the whole library, not to one citation.
-// Each point has a key you can look up (like a citation key), a sentence, notes,
+// Each point has a key you can look up (like a citation key), notes,
 // its own screenshot and any number of supporting screenshots.
 globalThis.DataPoints=(()=>{
  const list=()=>Array.isArray(data?.datapoints)?data.datapoints:[];
  const shots=item=>[item?.screenshot,...(item?.screenshots||[])].filter(Boolean);
  const support=item=>(item?.screenshots||[]).filter(Boolean);
- const name=item=>(item?.title||'').trim()||(item?.key||'').trim()||(item?.sentence||'').trim().slice(0,40)||'Untitled data point';
+ const name=item=>(item?.title||'').trim()||(item?.key||'').trim()||'Untitled data point';
  const cards=new Map();          // id → {node, signature, urls, parts}
  let currentData=null;
 
@@ -87,11 +87,6 @@ globalThis.DataPoints=(()=>{
   remove.onclick=()=>{data.datapoints=list().filter(d=>d.id!==id);if(currentData===id)currentData=null;setDirty();draw();};
   head.append(key,remove);box.append(head);
 
-  const sentenceLabel=document.createElement('label');sentenceLabel.textContent='Sentence';box.append(sentenceLabel);
-  const sentence=document.createElement('textarea');sentence.placeholder='What this data shows…';
-  sentence.oninput=()=>{item().sentence=sentence.value;setDirty();refreshPicker();};
-  box.append(sentence);
-
   const row=document.createElement('div');row.className='row';
   const mainBtn=document.createElement('button');mainBtn.type='button';mainBtn.className='primary';
   mainBtn.title='The screenshot for this data point (focus this button and press ⌘V / Ctrl+V)';
@@ -107,7 +102,7 @@ globalThis.DataPoints=(()=>{
   notes.oninput=()=>{item().notes=notes.value;setDirty();};
   box.append(notes);
 
-  store.node=box;store.parts={title,titleApply,key,sentence,notes,mainBtn,supportBtn,remove,shelf};
+  store.node=box;store.parts={title,titleApply,key,notes,mainBtn,supportBtn,remove,shelf};
   return store;
  }
 
@@ -115,9 +110,8 @@ globalThis.DataPoints=(()=>{
   const p=store.parts;
   if(document.activeElement!==p.title&&p.title.value!==(item.title||''))p.title.value=item.title||'';
   if(document.activeElement!==p.key&&p.key.value!==(item.key||''))p.key.value=item.key||'';
-  if(document.activeElement!==p.sentence&&p.sentence.value!==(item.sentence||''))p.sentence.value=item.sentence||'';
   if(document.activeElement!==p.notes&&p.notes.value!==(item.notes||''))p.notes.value=item.notes||'';
-  p.title.disabled=p.titleApply.disabled=p.key.disabled=p.sentence.disabled=p.notes.disabled=p.mainBtn.disabled=p.supportBtn.disabled=p.remove.disabled=!dir;
+  p.title.disabled=p.titleApply.disabled=p.key.disabled=p.notes.disabled=p.mainBtn.disabled=p.supportBtn.disabled=p.remove.disabled=!dir;
   p.mainBtn.textContent=item.screenshot?'Replace screenshot':'Paste screenshot';
   // Thumbnails are rebuilt only when the screenshots themselves change, never while typing.
   const shotSig=JSON.stringify([shots(item),!!dir]);
@@ -172,7 +166,7 @@ globalThis.DataPoints=(()=>{
  function create(){
   if(!dir)return tell('Choose a library folder first.');
   if(!Array.isArray(data.datapoints))data.datapoints=[];
-  const item={id:Library.uuid(),title:'',key:'',sentence:'',notes:'',screenshot:'',added:Date.now()};
+  const item={id:Library.uuid(),title:'',key:'',notes:'',screenshot:'',added:Date.now()};
   data.datapoints.push(item);currentData=item.id;setDirty();draw();
   cards.get(item.id)?.parts.title.focus();
  }
