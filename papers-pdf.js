@@ -7,8 +7,21 @@ globalThis.PaperPDF=(()=>{
  const clean=t=>String(t||'').replace(/[<>:"/\\|?*\x00-\x1f]/g,'_').replace(/\s+/g,' ').trim();
 
  // <library folder>_Key papers, e.g. "LipoCatch_Key papers", beside the library's own files.
- function folderName(){
-  return (clean(dir?.name)||'Library')+'_Key papers';
+ // A library copied or renamed into a new folder brings its old "<old name>_Key papers" along;
+ // that folder is adopted, so the PDFs already filed stay with their entries.
+ let adopted='';
+ function defaultName(){return (clean(dir?.name)||'Library')+'_Key papers';}
+ function folderName(){return adopted||defaultName();}
+ async function findAdopted(){
+  adopted='';
+  if(!dir)return;
+  const wanted=defaultName(),found=[];
+  try{
+   for await (const [name,handle] of dir.entries())
+    if(handle.kind==='directory'&&/_Key papers$/.test(name))found.push(name);
+  }catch{return;}
+  if(found.includes(wanted))return;        // this library's own folder is already there
+  if(found.length===1)adopted=found[0];    // came across with a copy or a rename
  }
  // create:false just looks, so nothing is made in a folder that is only being read.
  async function folder(create=true){
@@ -18,6 +31,7 @@ globalThis.PaperPDF=(()=>{
  // Called when a library is connected: the folder is there before you need it.
  async function ensure(){
   try{
+   await findAdopted();
    await folder(true);
    // An earlier version made "<year> Key paper [document title]"; say so rather than
    // silently leaving two folders side by side.
@@ -122,7 +136,13 @@ globalThis.PaperPDF=(()=>{
    await chrome.tabs.create({url});
    setTimeout(()=>URL.revokeObjectURL(url),60000);
   }catch(error){
-   tell(error.name==='NotFoundError'?'That PDF is no longer in “'+folderName()+'”. Save it again.':'Could not open the PDF: '+error.message);
+   if(error.name==='NotFoundError'){
+    // The file is gone (deleted, or left behind when the library folder was copied).
+    delete row.pdf;setDirty();draw();
+    tell('“'+(row.keyword||'this entry')+'” has no PDF in “'+folderName()+'” any more — the button is clear again, so you can file one.');
+    return;
+   }
+   tell('Could not open the PDF: '+error.message);
   }
  }
  // A PDF dragged onto the drop box, or chosen with the file picker.
