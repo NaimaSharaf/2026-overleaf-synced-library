@@ -145,7 +145,7 @@ globalThis.SyncLibrary=class SyncLibrary {
   return out;
  }
  static rows(data){return new Map(data.rows.map(row=>['row:'+row.id,row]));}
- static values(data){const values=this.rows(data);values.set('order',data.rows.map(row=>row.id));values.set('name',data.name||'Evidence library');return values;}
+ static values(data){const values=this.rows(data);values.set('order',data.rows.map(row=>row.id));values.set('name',data.name||'Evidence library');values.set('datapoints',data.datapoints||[]);return values;}
  async initialize(data){
   Library.validate(data);
   try{await this.dir.getFileHandle('sync-base.json');}
@@ -200,7 +200,8 @@ globalThis.SyncLibrary=class SyncLibrary {
   const ids=[...this.events.keys()].sort().join('|');
   const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(ids));
   const revision=Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('');
-  const data=Library.validate({version:2,project:this.base.project,name:values.get('name')||this.base.name,revision,rows:ordered});
+  const datapoints=Array.isArray(values.get('datapoints'))?values.get('datapoints'):[];
+  const data=Library.validate({version:2,project:this.base.project,name:values.get('name')||this.base.name,revision,rows:ordered,datapoints});
   this.heads=heads;this.conflicts=conflicts;this.loaded=structuredClone(data);
   this.materialized={data:structuredClone(data),conflicts:structuredClone(conflicts)};this.cachedHeads=new Map(heads);
   return {data:structuredClone(data),conflicts,waiting};

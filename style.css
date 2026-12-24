@@ -137,3 +137,10 @@ input:disabled,textarea:disabled,select:disabled{color:#fff;-webkit-text-fill-co
 .mention{position:relative}
 
 .wide{display:block;width:100%;margin:8px 0;text-align:center}
+
+/* drag a data point by its handle to reorder */
+.dp-grip{flex:0 0 auto;width:auto;padding:4px 8px;cursor:grab;color:#9aa3c7;background:#11143a;border:1px solid #2b3170;border-radius:6px;line-height:1}
+.dp-grip:active{cursor:grabbing}
+.datapoint.dp-dragging{opacity:.45}
+.datapoint.dp-before{box-shadow:inset 0 3px 0 #5ef2ff}
+.datapoint.dp-after{box-shadow:inset 0 -3px 0 #5ef2ff}
